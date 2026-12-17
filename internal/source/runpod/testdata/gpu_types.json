@@ -1,0 +1,134 @@
+{
+ "secure": {
+  "data": {
+   "gpuTypes": [
+    {
+     "id": "AMD Instinct MI300X OAM",
+     "displayName": "MI300X",
+     "memoryInGb": 192,
+     "lowestPrice": {
+      "uninterruptablePrice": null,
+      "minimumBidPrice": null,
+      "stockStatus": null
+     }
+    },
+    {
+     "id": "NVIDIA A100-SXM4-80GB",
+     "displayName": "A100 SXM",
+     "memoryInGb": 80,
+     "lowestPrice": {
+      "uninterruptablePrice": 2.19,
+      "minimumBidPrice": null,
+      "stockStatus": "Medium"
+     }
+    },
+    {
+     "id": "NVIDIA GeForce RTX 3070",
+     "displayName": "RTX 3070",
+     "memoryInGb": 8,
+     "lowestPrice": {
+      "uninterruptablePrice": null,
+      "minimumBidPrice": null,
+      "stockStatus": null
+     }
+    },
+    {
+     "id": "NVIDIA GeForce RTX 4090",
+     "displayName": "RTX 4090",
+     "memoryInGb": 24,
+     "lowestPrice": {
+      "uninterruptablePrice": 0.89,
+      "minimumBidPrice": null,
+      "stockStatus": "Medium"
+     }
+    },
+    {
+     "id": "NVIDIA H100 80GB HBM3",
+     "displayName": "H100 SXM",
+     "memoryInGb": 80,
+     "lowestPrice": {
+      "uninterruptablePrice": 4.39,
+      "minimumBidPrice": 2.69,
+      "stockStatus": "Medium"
+     }
+    },
+    {
+     "id": "NVIDIA L40S",
+     "displayName": "L40S",
+     "memoryInGb": 48,
+     "lowestPrice": {
+      "uninterruptablePrice": 1.09,
+      "minimumBidPrice": null,
+      "stockStatus": "Low"
+     }
+    }
+   ]
+  }
+ },
+ "community": {
+  "data": {
+   "gpuTypes": [
+    {
+     "id": "AMD Instinct MI300X OAM",
+     "displayName": "MI300X",
+     "memoryInGb": 192,
+     "lowestPrice": {
+      "uninterruptablePrice": null,
+      "minimumBidPrice": null,
+      "stockStatus": null
+     }
+    },
+    {
+     "id": "NVIDIA A100-SXM4-80GB",
+     "displayName": "A100 SXM",
+     "memoryInGb": 80,
+     "lowestPrice": {
+      "uninterruptablePrice": 1.39,
+      "minimumBidPrice": null,
+      "stockStatus": "Low"
+     }
+    },
+    {
+     "id": "NVIDIA GeForce RTX 3070",
+     "displayName": "RTX 3070",
+     "memoryInGb": 8,
+     "lowestPrice": {
+      "uninterruptablePrice": 0.13,
+      "minimumBidPrice": null,
+      "stockStatus": "Low"
+     }
+    },
+    {
+     "id": "NVIDIA GeForce RTX 4090",
+     "displayName": "RTX 4090",
+     "memoryInGb": 24,
+     "lowestPrice": {
+      "uninterruptablePrice": 0.34,
+      "minimumBidPrice": null,
+      "stockStatus": "Low"
+     }
+    },
+    {
+     "id": "NVIDIA H100 80GB HBM3",
+     "displayName": "H100 SXM",
+     "memoryInGb": 80,
+     "lowestPrice": {
+      "uninterruptablePrice": null,
+      "minimumBidPrice": null,
+      "stockStatus": null
+     }
+    },
+    {
+     "id": "NVIDIA L40S",
+     "displayName": "L40S",
+     "memoryInGb": 48,
+     "lowestPrice": {
+      "uninterruptablePrice": null,
+      "minimumBidPrice": null,
+      "stockStatus": null
+     }
+    }
+   ]
+  }
+ }
+}

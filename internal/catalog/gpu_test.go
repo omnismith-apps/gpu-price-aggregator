@@ -33,6 +33,28 @@ func TestLookupGPU(t *testing.T) {
 	}
 }
 
+// RunPod ids and Vast.ai names of the same GPU map to the same model.
+func TestLookupGPU_SourcesAgree(t *testing.T) {
+	for runpod, vast := range map[string]string{
+		"NVIDIA GeForce RTX 3070":        "RTX 3070",
+		"NVIDIA GeForce RTX 4080 SUPER":  "RTX 4080S",
+		"NVIDIA GeForce RTX 5080":        "RTX 5080",
+		"NVIDIA RTX 4000 Ada Generation": "RTX 4000Ada",
+		"NVIDIA RTX A5000":               "RTX A5000",
+		"NVIDIA RTX PRO 4500 Blackwell":  "RTX PRO 4500",
+		"NVIDIA L40":                     "L40",
+		"AMD Instinct MI350 OAM":         "MI350X",
+		"NVIDIA B300 SXM6 AC":            "B300",
+		"NVIDIA H100 80GB HBM3":          "H100 SXM",
+	} {
+		a, okA := catalog.LookupGPU(runpod)
+		b, okB := catalog.LookupGPU(vast)
+		if !okA || !okB || a.Slug != b.Slug {
+			t.Errorf("%q → %q (%v), %q → %q (%v)", runpod, a.Slug, okA, vast, b.Slug, okB)
+		}
+	}
+}
+
 // The 8 models seeded in the project keep their slugs, names and VRAM.
 func TestLookupGPU_SeededModels(t *testing.T) {
 	for slug, want := range map[string]struct {
