@@ -1,0 +1,18 @@
+[Unit]
+Description=GPU price aggregator: polls GPU price sources and writes them to Omnismith
+Documentation=file://%h/.config/gpu-price-aggregator/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/gpu-price-aggregator/env
+ExecStart=%h/.local/bin/gpu-price-aggregator run --daemon
+Restart=on-failure
+RestartSec=30
+# The daemon lets running polls finish for at most 60 seconds after SIGTERM.
+TimeoutStopSec=75
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
