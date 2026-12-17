@@ -424,7 +424,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "POST" && path == "/entities/batch":
 		s.batch(w, body)
 	case r.Method == "POST" && strings.HasPrefix(path, "/entities/search/"):
-		s.searchEntities(w, strings.TrimPrefix(path, "/entities/search/"), body)
+		s.searchEntities(w, strings.TrimPrefix(path, "/entities/search/"), r.URL.Query(), body)
 	case (r.Method == "GET" || r.Method == "PUT") && strings.HasPrefix(path, "/entities/template/") && strings.HasSuffix(path, "/by-key"):
 		ref := strings.TrimSuffix(strings.TrimPrefix(path, "/entities/template/"), "/by-key")
 		if r.Method == "GET" {

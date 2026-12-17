@@ -99,3 +99,45 @@ func plainValues(op string, attrs map[string]any) (map[string]omnismithsdk.Entit
 	}
 	return values, nil
 }
+
+// KeyedEntity is the id and the external key of one record.
+type KeyedEntity struct {
+	ID, Key string
+}
+
+const (
+	// searchPage is the number of records in one search request: the API maximum.
+	searchPage = 100
+	// maxSearchPages stops a search that does not end.
+	maxSearchPages = 2000
+)
+
+// KeysWhereTrue returns the id and the external key of each record of the
+// template whose boolean attribute boolSlug is true. It reads the pages in
+// id order until a page is not full. A record without a key is not returned.
+// The search index can lag the most recent writes.
+func (c *Client) KeysWhereTrue(ctx context.Context, templateSlug, boolSlug string) ([]KeyedEntity, error) {
+	filter := omnismithsdk.NewEntityFilter(boolSlug, "eq")
+	filter.SetValue(omnismithsdk.StringAsEntityFilterValue(omnismithsdk.PtrString("true")))
+	req := omnismithsdk.NewSearchEntitiesRequest()
+	req.SetFilterGroups([][]omnismithsdk.EntityFilter{{*filter}})
+	req.SetFields([]string{boolSlug})
+	var out []KeyedEntity
+	for page := range maxSearchPages {
+		res, resp, err := c.sdk.EntityAPI.SearchEntities(ctx, templateSlug).SearchEntitiesRequest(*req).
+			SortField("id").SortDirection("asc").Limit(searchPage).Offset(int32(page * searchPage)).Execute() //nolint:bodyclose // Execute drains and closes the body
+		if err != nil {
+			return nil, mapErr("search entities", resp, err)
+		}
+		data := res.GetData()
+		for _, e := range data {
+			if k := e.GetExternalKey(); k != "" {
+				out = append(out, KeyedEntity{ID: e.GetId(), Key: k})
+			}
+		}
+		if len(data) < searchPage {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("search entities: more than %d records", maxSearchPages*searchPage)
+}

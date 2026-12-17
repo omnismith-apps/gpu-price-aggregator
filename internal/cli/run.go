@@ -50,7 +50,13 @@ func (a *App) run(ctx context.Context, args []string) int {
 		fmt.Fprint(a.Stderr, plan.Text())
 		return a.fail(errors.New("the project schema is not complete: run `gpu-price-aggregator schema apply`"))
 	}
-	runner := poll.NewRunner(c, poll.NewState(), log, poll.RunnerOptions{
+	st := poll.NewState()
+	n, err := poll.Seed(ctx, c, st)
+	if err != nil {
+		return a.fail(err)
+	}
+	log.Info("listed offers read from the project", "records", n)
+	runner := poll.NewRunner(c, st, log, poll.RunnerOptions{
 		IngestConcurrency: s.IngestConcurrency,
 		LastSeenRefresh:   lastSeenRefresh,
 		DryRun:            s.DryRun,
@@ -127,9 +133,7 @@ func (a *App) daemon(ctx context.Context, runner *poll.Runner, sources []source.
 			ticker := time.NewTicker(every)
 			defer ticker.Stop()
 			for {
-				if _, err := runner.Poll(pollCtx, src); err != nil {
-					log.Error("poll failed", "source", src.Name(), "error", err)
-				}
+				tick(ctx, pollCtx, runner, src, every, log)
 				select {
 				case <-ctx.Done():
 					return
@@ -141,4 +145,21 @@ func (a *App) daemon(ctx context.Context, runner *poll.Runner, sources []source.
 	wg.Wait()
 	log.Info("stopped")
 	return ExitOK
+}
+
+// tick polls src one time, unless ctx ended: then a stop is in progress.
+// It warns when the poll took longer than every, because the ticker then
+// drops ticks and the real poll rate is lower than the configured rate.
+func tick(ctx, pollCtx context.Context, runner *poll.Runner, src source.Source, every time.Duration, log *slog.Logger) {
+	if ctx.Err() != nil {
+		return
+	}
+	sum, err := runner.Poll(pollCtx, src)
+	if err != nil {
+		log.Error("poll failed", "source", src.Name(), "error", err)
+	}
+	if sum.Duration > every {
+		log.Warn("poll took longer than its interval: increase the interval or the ingest concurrency",
+			"source", src.Name(), "duration", sum.Duration.Round(time.Millisecond).String(), "interval", every.String())
+	}
 }

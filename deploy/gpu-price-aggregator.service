@@ -1,8 +1,8 @@
 [Unit]
 Description=GPU price aggregator: polls GPU price sources and writes them to Omnismith
 Documentation=file://%h/.config/gpu-price-aggregator/README.md
-Wants=network-online.target
-After=network-online.target
+# A user unit cannot wait for network-online.target. If the network is not
+# ready at boot, the first start fails and Restart= starts it again.
 
 [Service]
 Type=simple

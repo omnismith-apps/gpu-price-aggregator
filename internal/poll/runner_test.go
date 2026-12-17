@@ -470,3 +470,65 @@ func TestRunner_SummaryHasDuration(t *testing.T) {
 		t.Fatalf("duration: %v", sum.Duration)
 	}
 }
+
+func TestRunner_RestartDelistsOfferGoneWhileDown(t *testing.T) {
+	env := newRun(t)
+	a, b := vastOffer("vast:A:1", 0.5), vastOffer("vast:B:1", 0.5)
+	env.poll(t, &fakeSource{name: "vast", results: []source.Result{{Offers: []offer.Offer{a, b}, Complete: true}}})
+	aws := vastOffer("aws:p4d.24xlarge:us-east-1", 2)
+	aws.Provider, aws.Region = "aws", "us-east-1"
+	env.poll(t, &fakeSource{name: "aws", results: []source.Result{{Offers: []offer.Offer{aws}, Complete: true}}})
+
+	// A new runner, as after a restart. The state comes from the project.
+	c2, err := omni.New(omni.Settings{BaseURL: env.srv.URL, Token: omnitest.Token, ProjectID: omnitest.ProjectID, Retries: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := poll.NewState()
+	n, err := poll.Seed(context.Background(), c2, st)
+	if err != nil || n != 3 {
+		t.Fatalf("seed: %d, %v", n, err)
+	}
+	r2 := poll.NewRunner(c2, st, slog.New(slog.DiscardHandler), poll.RunnerOptions{
+		IngestConcurrency: 4, LastSeenRefresh: refresh, ListOptions: env.opts, Now: func() time.Time { return now.Add(time.Hour) },
+	})
+	sum, err := r2.Poll(context.Background(), &fakeSource{name: "vast", results: []source.Result{{Offers: []offer.Offer{b}, Complete: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Created != 0 || sum.Changed != 1 || sum.Delisted != 1 || sum.Errors != 0 {
+		t.Fatalf("summary: %+v", sum)
+	}
+	recs := entitiesOf(env.srv, "compute_offer")
+	if recs["vast:A:1"].Values["is_listed"] != false {
+		t.Fatalf("A is_listed: %v", recs["vast:A:1"].Values["is_listed"])
+	}
+	if recs[aws.Key].Values["is_listed"] != true {
+		t.Fatal("a vast poll must not delist an aws record")
+	}
+	// The first write of a seeded key sends all values, because the
+	// values in the project are unknown.
+	batches := requestsTo(env.srv, "POST", "/entities/batch")
+	last := batches[len(batches)-1].Body
+	if !strings.Contains(last, `"vast:B:1"`) || !strings.Contains(last, `"gpu_count"`) || !strings.Contains(last, `"provider"`) {
+		t.Fatalf("B write after restart: %s", last)
+	}
+}
+
+func TestRunner_DelistIngestFailureLogsOfferKey(t *testing.T) {
+	env := newRun(t)
+	a, b := vastOffer("vast:A:1", 0.5), vastOffer("vast:B:1", 0.5)
+	src := &fakeSource{name: "vast", results: []source.Result{
+		{Offers: []offer.Offer{a, b}, Complete: true},
+		{Offers: []offer.Offer{b}, Complete: true},
+	}}
+	env.poll(t, src)
+	id := entitiesOf(env.srv, "compute_offer")["vast:A:1"].ID
+	env.srv.FailNext(omnitest.Fault{Method: "POST", PathPrefix: "/entities/" + id + "/metrics", Status: 422,
+		Body: `{"title":"Unprocessable","status":422}`})
+	env.clock = env.clock.Add(15 * time.Minute)
+	env.poll(t, src)
+	if !strings.Contains(env.logs.String(), `key=vast:A:1`) {
+		t.Fatalf("the failed delist ingest must log the offer key:\n%s", env.logs.String())
+	}
+}

@@ -3,9 +3,15 @@
 package poll
 
 import (
+	"context"
+	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
+	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni"
 )
 
 // Record is what the state knows about one compute_offer record: the
@@ -14,6 +20,10 @@ type Record struct {
 	EntityID        string
 	Dims            Dims
 	LastSeenWritten time.Time
+	// Seeded is true when the record came from the project at start and
+	// this process did not write it yet. Its Dims hold only Provider and
+	// Listed, so the next write of the key sends all values.
+	Seeded bool
 }
 
 // State holds the last written dimensions per offer key. It is in memory
@@ -55,4 +65,29 @@ func (s *State) KeysOf(provider string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Lister reads the keys of the records whose boolean attribute is true.
+// *omni.Client satisfies it.
+type Lister interface {
+	KeysWhereTrue(ctx context.Context, templateSlug, boolSlug string) ([]omni.KeyedEntity, error)
+}
+
+var _ Lister = (*omni.Client)(nil)
+
+// Seed puts each listed compute_offer record of the project into st, so that
+// the first complete poll of a provider delists the records that the
+// provider stopped listing while the process did not run. The provider is
+// the part of the key before the first colon. It returns the number of
+// records put into st.
+func Seed(ctx context.Context, l Lister, st *State) (int, error) {
+	recs, err := l.KeysWhereTrue(ctx, catalog.TemplateOffer, "is_listed")
+	if err != nil {
+		return 0, fmt.Errorf("read the listed offers: %w", err)
+	}
+	for _, e := range recs {
+		provider, _, _ := strings.Cut(e.Key, ":")
+		st.Put(e.Key, Record{EntityID: e.ID, Dims: Dims{Provider: provider, Listed: true}, Seeded: true})
+	}
+	return len(recs), nil
 }

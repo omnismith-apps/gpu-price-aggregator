@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -59,7 +60,7 @@ func (s *Server) Entities() []EntitySnapshot {
 	return out
 }
 
-func (s *Server) searchEntities(w http.ResponseWriter, templateID string, body []byte) {
+func (s *Server) searchEntities(w http.ResponseWriter, templateID string, q url.Values, body []byte) {
 	t := s.tplByID(templateID)
 	if t == nil {
 		t = s.tplBySlug(templateID)
@@ -106,16 +107,29 @@ func (s *Server) searchEntities(w http.ResponseWriter, templateID string, body [
 	sort.SliceStable(matches, func(i, j int) bool { return matches[i].CreatedAt < matches[j].CreatedAt })
 	data := []map[string]any{}
 	for _, e := range matches {
+		values := map[string]string{} // the compact shape: display values as strings
+		for k, v := range e.Values {
+			values[k] = fmt.Sprint(v)
+		}
 		rec := map[string]any{
 			"id": e.ID, "template_id": e.TemplateID, "template_slug": t.Slug,
-			"created_at": e.CreatedAt, "updated_at": e.CreatedAt, "attribute_values": e.Values,
+			"created_at": e.CreatedAt, "updated_at": e.CreatedAt, "attribute_values": values,
 		}
 		if e.ExternalKey != "" {
 			rec["external_key"] = e.ExternalKey
 		}
 		data = append(data, rec)
 	}
-	writeJSON(w, 200, map[string]any{"data": data, "total": len(data), "limit": 50, "offset": 0})
+	total := len(data)
+	limit, offset := 50, 0
+	if v, err := strconv.Atoi(q.Get("limit")); err == nil && v > 0 {
+		limit = v
+	}
+	if v, err := strconv.Atoi(q.Get("offset")); err == nil && v > 0 {
+		offset = v
+	}
+	data = data[min(offset, total):min(offset+limit, total)]
+	writeJSON(w, 200, map[string]any{"data": data, "total": total, "limit": limit, "offset": offset})
 }
 
 func (s *Server) createEntity(w http.ResponseWriter, templateRef string, body []byte) {

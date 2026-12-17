@@ -124,6 +124,20 @@ With about 3,000 offers, one poll of all sources sends about 3,000 ingest
 requests. That is about 3.3 requests per second at `15m` and about 50 per
 second at `1m`.
 
+With the default ingest concurrency of 4, the first production poll of Vast
+(about 2,600 offers) took about 4 minutes. So the `5m` step is near the limit,
+and the `1m` step needs a higher `AGGREGATOR_INGEST_CONCURRENCY`. Keep it well
+below 100, because Postgres on the production node has `max_connections = 100`.
+The daemon logs a warning when a poll takes longer than its interval. The
+ticker then drops ticks, and the real request rate is lower than the step
+says.
+
+At start, the service reads the listed offers from the project. The first
+complete poll of each provider then delists the offers that went away while
+the service did not run. The search index of the project can lag the most
+recent writes, so an offer written just before a restart can stay listed
+until the next restart.
+
 ## Development
 
 ```bash

@@ -216,10 +216,9 @@ func (r *Runner) Poll(ctx context.Context, src source.Source) (sum Summary, err 
 
 	res, fetchErr := src.Fetch(ctx)
 	if fetchErr != nil {
-		err := fetchErr
 		sum.Errors++
 		res.Complete = false
-		r.log.Warn("fetch failed: offers kept, no delisting", "source", name, "offers", len(res.Offers), "error", err)
+		r.log.Warn("fetch failed: offers kept, no delisting", "source", name, "offers", len(res.Offers), "error", fetchErr)
 	}
 	sum.Complete = res.Complete
 	ch := Plan(r.st, name, res, r.gpuModel, now, r.opts.LastSeenRefresh)
@@ -265,7 +264,7 @@ func (r *Runner) writes(ctx context.Context, name string, ch Changes, now time.T
 					continue
 				}
 				var prev *Dims
-				if rec, ok := r.st.Get(u.Key); ok {
+				if rec, ok := r.st.Get(u.Key); ok && !rec.Seeded {
 					prev = &rec.Dims
 				}
 				attrs := r.offerAttrs(u.Dims, prev, providerID, modelID)
@@ -291,10 +290,13 @@ func (r *Runner) writes(ctx context.Context, name string, ch Changes, now time.T
 	return out
 }
 
+// keyedID is the offer key and the entity id of one record.
+type keyedID struct{ key, id string }
+
 // applyWrites sends the writes in batches and updates the state for each
-// write that succeeded. It returns the entity ids of the delisted records.
-func (r *Runner) applyWrites(ctx context.Context, writes []write, now time.Time, sum *Summary) []string {
-	var delisted []string
+// write that succeeded. It returns the delisted records.
+func (r *Runner) applyWrites(ctx context.Context, writes []write, now time.Time, sum *Summary) []keyedID {
+	var delisted []keyedID
 	for start := 0; start < len(writes); start += omni.MaxBatch {
 		chunk := writes[start:min(start+omni.MaxBatch, len(writes))]
 		ops := make([]omni.Upsert, len(chunk))
@@ -317,6 +319,9 @@ func (r *Runner) applyWrites(ctx context.Context, writes []write, now time.Time,
 			rec, had := r.st.Get(w.op.Key)
 			rec.EntityID = res.ID
 			rec.Dims = w.dims
+			if !w.delist {
+				rec.Seeded = false // a full write: the dims are now known
+			}
 			if w.setSeen || !had {
 				rec.LastSeenWritten = now
 			}
@@ -324,7 +329,7 @@ func (r *Runner) applyWrites(ctx context.Context, writes []write, now time.Time,
 			switch {
 			case w.delist:
 				sum.Delisted++
-				delisted = append(delisted, res.ID)
+				delisted = append(delisted, keyedID{key: w.op.Key, id: res.ID})
 			case res.Created:
 				sum.Created++
 			default:
@@ -403,7 +408,7 @@ func (r *Runner) offerAttrs(d Dims, prev *Dims, providerID, modelID string) map[
 
 // ingest sends the metric observations: one request per listed offer, and
 // one "available 0" request per record delisted in this poll.
-func (r *Runner) ingest(ctx context.Context, name string, offers []offer.Offer, delisted []string, now time.Time, sum *Summary) {
+func (r *Runner) ingest(ctx context.Context, name string, offers []offer.Offer, delisted []keyedID, now time.Time, sum *Summary) {
 	type job struct {
 		key, id string
 		obs     []omni.Metric
@@ -416,8 +421,8 @@ func (r *Runner) ingest(ctx context.Context, name string, offers []offer.Offer, 
 		}
 		jobs = append(jobs, job{key: o.Key, id: rec.EntityID, obs: observations(o, now)})
 	}
-	for _, id := range delisted {
-		jobs = append(jobs, job{key: id, id: id, obs: []omni.Metric{{Slug: "available", Value: "0", At: now}}})
+	for _, d := range delisted {
+		jobs = append(jobs, job{key: d.key, id: d.id, obs: []omni.Metric{{Slug: "available", Value: "0", At: now}}})
 	}
 	var requests, failures atomic.Int64
 	sem := make(chan struct{}, r.opts.IngestConcurrency)

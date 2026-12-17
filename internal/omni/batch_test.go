@@ -106,3 +106,34 @@ func TestBatchUpsert_ResultsWithoutIndex(t *testing.T) {
 		t.Fatalf("results: %+v", res)
 	}
 }
+
+func TestKeysWhereTrue_ReadsAllPages(t *testing.T) {
+	srv := omnitest.New()
+	t.Cleanup(srv.Close)
+	srv.AddAttribute("is_listed", "boolean")
+	srv.AddTemplate("compute_offer", "Compute offer", "is_listed")
+	want := map[string]string{}
+	for i := range 250 {
+		key := fmt.Sprintf("vast:%d:1", i)
+		want[key] = srv.AddEntity("compute_offer", map[string]any{"is_listed": true}, "")
+		srv.SetEntityKey(want[key], key)
+	}
+	for i := range 2 {
+		id := srv.AddEntity("compute_offer", map[string]any{"is_listed": false}, "")
+		srv.SetEntityKey(id, fmt.Sprintf("vast:delisted%d:1", i))
+	}
+	c := newClient(t, srv, omnitest.Token, omnitest.ProjectID)
+
+	got, err := c.KeysWhereTrue(context.Background(), "compute_offer", "is_listed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("records: got %d, want %d", len(got), len(want))
+	}
+	for _, e := range got {
+		if want[e.Key] != e.ID {
+			t.Fatalf("record %+v: want id %q", e, want[e.Key])
+		}
+	}
+}
