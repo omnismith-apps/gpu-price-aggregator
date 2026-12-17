@@ -99,6 +99,9 @@ func (s *Server) batch(w http.ResponseWriter, body []byte) {
 			res["id"] = id
 			res["created"] = isNew
 		}
+		if s.OmitBatchIndex {
+			delete(res, "index")
+		}
 		results = append(results, res)
 	}
 	writeJSON(w, 200, map[string]any{

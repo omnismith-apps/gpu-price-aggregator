@@ -70,3 +70,19 @@ func TestRun_NeedsOnceOrDaemon(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errb)
 	}
 }
+
+// A 503 from Omnismith is retried: one transient failure does not fail the command.
+func TestSchemaPlan_RetriesTransientError(t *testing.T) {
+	srv := omnitest.New()
+	defer srv.Close()
+	ctx := context.Background()
+	a, _, _ := app(srv, nil)
+	if code := a.Main(ctx, []string{"schema", "apply"}); code != cli.ExitOK {
+		t.Fatalf("apply: exit %d", code)
+	}
+	srv.FailNext(omnitest.Fault{Method: "GET", PathPrefix: "/discovery/project-schema", Status: 503})
+	a, out, errb := app(srv, nil)
+	if code := a.Main(ctx, []string{"schema", "plan"}); code != cli.ExitOK {
+		t.Fatalf("plan after one 503: exit %d\n%s%s", code, out, errb)
+	}
+}

@@ -63,8 +63,12 @@ func (c *Client) BatchUpsert(ctx context.Context, ops []Upsert) ([]UpsertResult,
 	for i, op := range ops {
 		out[i] = UpsertResult{Key: op.Key, Err: fmt.Errorf("batch upsert %s: %w", op.Key, errNoResult)}
 	}
-	for _, r := range res.GetResults() {
-		i := int(r.GetIndex())
+	for pos, r := range res.GetResults() {
+		// The index is optional. Without it, the results are in input order.
+		i := pos
+		if idx, ok := r.GetIndexOk(); ok && idx != nil {
+			i = int(*idx)
+		}
 		if i < 0 || i >= len(ops) {
 			continue
 		}

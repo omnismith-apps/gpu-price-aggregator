@@ -74,7 +74,10 @@ func (a *App) logger(level string) *slog.Logger {
 
 // client makes the Omnismith client. It performs no network I/O.
 func (a *App) client(s config.Settings, log *slog.Logger) (*omni.Client, error) {
-	return omni.New(omni.Settings{BaseURL: s.BaseURL, Token: s.Token, ProjectID: s.ProjectID, Version: a.Version, Logger: log})
+	return omni.New(omni.Settings{
+		BaseURL: s.BaseURL, Token: s.Token, ProjectID: s.ProjectID,
+		Retries: omni.DefaultRetries, Version: a.Version, Logger: log,
+	})
 }
 
 // fail prints an error and returns ExitError.

@@ -18,6 +18,10 @@ import (
 // DefaultBaseURL is the production API.
 const DefaultBaseURL = "https://api.omnismith.io/v1"
 
+// DefaultRetries is the number of retries of a transient error (429, 5xx)
+// that the commands use, as in omnistat.
+const DefaultRetries = 3
+
 // Settings configures a Client. Token and ProjectID are secrets/tenant ids and
 // must never be logged.
 type Settings struct {

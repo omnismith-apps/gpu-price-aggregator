@@ -87,3 +87,22 @@ func TestBatchUpsert_RejectsOver100(t *testing.T) {
 		t.Fatal("no request may be sent")
 	}
 }
+
+// The index of a result is optional in the API. Without it, the results
+// are in input order.
+func TestBatchUpsert_ResultsWithoutIndex(t *testing.T) {
+	srv, c := batchServer(t)
+	srv.OmitBatchIndex = true
+	srv.FailBatchKey("vast:2:1", 422)
+	res, err := c.BatchUpsert(context.Background(), []omni.Upsert{
+		{Template: "compute_offer", Key: "vast:1:1", Attrs: map[string]any{"name": "a"}},
+		{Template: "compute_offer", Key: "vast:2:1", Attrs: map[string]any{"name": "b"}},
+		{Template: "compute_offer", Key: "vast:3:1", Attrs: map[string]any{"name": "c"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res[0].Err != nil || res[0].ID == "" || res[1].Err == nil || res[2].Err != nil || res[2].ID == "" || res[0].ID == res[2].ID {
+		t.Fatalf("results: %+v", res)
+	}
+}

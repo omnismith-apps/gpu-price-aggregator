@@ -81,6 +81,8 @@ type Server struct {
 	// batchFail holds the external keys whose next batch upsert fails, with
 	// the HTTP status of the per-op error.
 	batchFail map[string]int
+	// OmitBatchIndex leaves the optional index out of the batch results.
+	OmitBatchIndex bool
 	// IngestDelay holds every metric ingest request this long before it takes
 	// the lock, so that concurrent requests overlap. MaxIngestInFlight
 	// reports the most that overlapped.
