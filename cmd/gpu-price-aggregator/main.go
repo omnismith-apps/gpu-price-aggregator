@@ -2,18 +2,21 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/omnismith-apps/gpu-price-aggregator/internal/cli"
 )
 
 // version is set at build time through -ldflags.
 var version = "dev"
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println(version)
-		return
-	}
-	fmt.Fprintln(os.Stderr, "usage: gpu-price-aggregator version")
-	os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	app := &cli.App{Version: version, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv}
+	code := app.Main(ctx, os.Args[1:])
+	stop()
+	os.Exit(code)
 }
