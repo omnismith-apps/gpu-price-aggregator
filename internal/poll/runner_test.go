@@ -455,3 +455,18 @@ func (errSource) Name() string { return "vast" }
 func (errSource) Fetch(context.Context) (source.Result, error) {
 	return source.Result{}, fmt.Errorf("boom")
 }
+
+type slowSource struct{ fakeSource }
+
+func (s *slowSource) Fetch(ctx context.Context) (source.Result, error) {
+	time.Sleep(20 * time.Millisecond)
+	return s.fakeSource.Fetch(ctx)
+}
+
+func TestRunner_SummaryHasDuration(t *testing.T) {
+	env := newRun(t)
+	sum := env.poll(t, &slowSource{fakeSource{name: "vast", results: []source.Result{{Offers: offers(1), Complete: true}}}})
+	if sum.Duration < 20*time.Millisecond {
+		t.Fatalf("duration: %v", sum.Duration)
+	}
+}

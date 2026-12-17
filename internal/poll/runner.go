@@ -201,11 +201,11 @@ type write struct {
 // Poll fetches one source, writes the changed records and ingests the metrics.
 // An error of the fetch or of a write is logged and counted in the summary.
 // The poll goes on with what it can do.
-func (r *Runner) Poll(ctx context.Context, src source.Source) (Summary, error) {
+func (r *Runner) Poll(ctx context.Context, src source.Source) (sum Summary, err error) {
 	started := time.Now()
 	now := r.opts.Now().UTC()
 	name := src.Name()
-	sum := Summary{Source: name}
+	sum = Summary{Source: name}
 	defer func() {
 		sum.Duration = time.Since(started)
 		r.log.Info("poll", "source", sum.Source, "offers", sum.Offers, "complete", sum.Complete,
@@ -214,8 +214,9 @@ func (r *Runner) Poll(ctx context.Context, src source.Source) (Summary, error) {
 			"duration", sum.Duration.Round(time.Millisecond).String(), "dry_run", r.opts.DryRun)
 	}()
 
-	res, err := src.Fetch(ctx)
-	if err != nil {
+	res, fetchErr := src.Fetch(ctx)
+	if fetchErr != nil {
+		err := fetchErr
 		sum.Errors++
 		res.Complete = false
 		r.log.Warn("fetch failed: offers kept, no delisting", "source", name, "offers", len(res.Offers), "error", err)
