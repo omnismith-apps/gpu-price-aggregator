@@ -55,6 +55,7 @@ var gpus = []GPUModel{
 	{Slug: "a10", Name: "A10", Vendor: VendorNVIDIA, VRAMGB: 24, Aliases: []string{"NVIDIA A10"}},
 	{Slug: "t4", Name: "T4", Vendor: VendorNVIDIA, VRAMGB: 16, Aliases: []string{"Tesla T4", "NVIDIA T4"}},
 	{Slug: "v100-sxm2-16gb", Name: "V100 SXM2 16GB", Vendor: VendorNVIDIA, VRAMGB: 16, Aliases: []string{"V100", "Tesla V100", "Tesla V100-SXM2-16GB"}},
+	{Slug: "v100-sxm2-32gb", Name: "V100 SXM2 32GB", Vendor: VendorNVIDIA, VRAMGB: 32, Aliases: []string{"Tesla V100-SXM2-32GB"}},
 	{Slug: "mi300x", Name: "MI300X", Vendor: VendorAMD, VRAMGB: 192, Aliases: []string{"AMD Instinct MI300X", "AMD Instinct MI300X OAM"}},
 	{Slug: "mi325x", Name: "MI325X", Vendor: VendorAMD, VRAMGB: 256, Aliases: []string{"AMD Instinct MI325X", "AMD Instinct MI325X OAM"}},
 	{Slug: "mi350x", Name: "MI350X", Vendor: VendorAMD, VRAMGB: 288, Aliases: []string{"AMD Instinct MI350X", "AMD Instinct MI350X OAM", "AMD Instinct MI350 OAM"}},

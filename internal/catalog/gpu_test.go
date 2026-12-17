@@ -16,6 +16,7 @@ func TestLookupGPU(t *testing.T) {
 		"H100 PCIe":             "h100-pcie",
 		"B200":                  "b200",
 		"L40S":                  "l40s",
+		"Tesla V100-SXM2-32GB":  "v100-sxm2-32gb",
 	} {
 		m, ok := catalog.LookupGPU(name)
 		if !ok || m.Slug != slug {
