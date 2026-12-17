@@ -3,6 +3,7 @@ package vast_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,11 @@ func newFake(t *testing.T, answer func(q query) []bundle) *fakeVast {
 		f.auth = append(f.auth, r.Header.Get("Authorization"))
 		f.mu.Unlock()
 		offers := answer(q)
+		if len(offers) == 1 && offers[0]["status"] == 429 {
+			w.Header().Set("Retry-After", "0")
+			http.Error(w, "slow down", http.StatusTooManyRequests)
+			return
+		}
 		if offers == nil {
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return
@@ -78,7 +84,7 @@ func newFake(t *testing.T, answer func(q query) []bundle) *fakeVast {
 
 func fetch(t *testing.T, f *fakeVast) (map[string]offer.Offer, bool, error) {
 	t.Helper()
-	src := vast.New("secret-key", f.srv.Client(), f.srv.URL)
+	src := vast.New("secret-key", f.srv.Client(), f.srv.URL).WithPace(0)
 	res, err := src.Fetch(context.Background())
 	byKey := map[string]offer.Offer{}
 	for _, o := range res.Offers {
@@ -138,64 +144,124 @@ func TestParse_Fields(t *testing.T) {
 	}
 }
 
-func TestFetch_SplitsWhenTruncated(t *testing.T) {
-	full := load(t, "bundles_512.json")
-	small := load(t, "bundles.json")
-	f := newFake(t, func(q query) []bundle {
-		name := q.f("gpu_name")
-		switch {
-		case name == nil:
-			return full
-		case name["eq"] == "RTX 4090":
-			return full[:300]
-		case name["notin"] != nil:
-			return small
+// pool is a fake Vast.ai index: it applies the gpu_name filter (eq, in or
+// notin) and returns at most 512 offers, as the real API does.
+func pool(offers []bundle) func(q query) []bundle {
+	return func(q query) []bundle {
+		f := q.f("gpu_name")
+		match := func(name string) bool {
+			if f == nil {
+				return true
+			}
+			if eq, ok := f["eq"]; ok {
+				return name == eq
+			}
+			list, in := f["in"].([]any)
+			if !in {
+				list, _ = f["notin"].([]any)
+			}
+			found := false
+			for _, n := range list {
+				if n == name {
+					found = true
+				}
+			}
+			return found == in
 		}
-		return []bundle{}
-	})
+		out := []bundle{}
+		for _, o := range offers {
+			if match(o["gpu_name"].(string)) && len(out) < 512 {
+				out = append(out, o)
+			}
+		}
+		return out
+	}
+}
+
+// synthetic makes n offers of one GPU name with ids and machines from base.
+func synthetic(name string, n, base int) []bundle {
+	out := make([]bundle, n)
+	for i := range out {
+		out[i] = bundle{
+			"id": float64(base + i), "machine_id": float64(base + i), "num_gpus": float64(1), "gpu_name": name,
+			"gpu_ram": float64(24564), "cpu_cores_effective": float64(16), "cpu_ram": float64(64000),
+			"disk_space": float64(500), "dph_total": 0.3, "geolocation": "Texas, US",
+		}
+	}
+	return out
+}
+
+func TestFetch_SplitsWhenTruncated(t *testing.T) {
+	small := load(t, "bundles.json")
+	all := append(append(synthetic("RTX 4090", 300, 1_000_000), synthetic("RTX 3090", 300, 2_000_000)...), small...)
+	f := newFake(t, pool(all))
 	offers, complete, err := fetch(t, f)
 	if err != nil || !complete {
 		t.Fatalf("err=%v complete=%v", err, complete)
 	}
-	// The union of all queries: the 512 of the open query (the 300 of the
-	// per-name query are among them) and the other names, 2 asks grouped.
-	if want := len(full) + len(small) - 1; len(offers) != want {
-		t.Fatalf("want %d offers, got %d", want, len(offers))
+	if want := 600 + len(small) - 1; len(offers) != want {
+		t.Fatalf("want %d offers (2 asks grouped), got %d", want, len(offers))
 	}
-	var eq, notin bool
+	var notin bool
 	for _, q := range f.queries {
-		if q.f("gpu_name")["eq"] == "RTX 4090" {
-			eq = true
-		}
-		if names, _ := q.f("gpu_name")["notin"].([]any); len(names) == 1 && names[0] == "RTX 4090" {
+		if names, _ := q.f("gpu_name")["notin"].([]any); len(names) == 2 {
 			notin = true
 		}
 		if q.f("rentable")["eq"] != true || q.f("rented")["eq"] != false {
 			t.Fatalf("query lost its base filter: %v", q)
 		}
 	}
-	if !eq || !notin {
-		t.Fatalf("want a per-name query and a query for the other names: %v", f.queries)
+	if !notin {
+		t.Fatalf("want a query for the other names: %v", f.queries)
+	}
+	if len(f.queries) > 6 {
+		t.Fatalf("want few queries, got %d", len(f.queries))
+	}
+}
+
+// Many GPU names: the source queries groups of names, not one name at a time.
+func TestFetch_SplitGroupsNames(t *testing.T) {
+	var all []bundle
+	for i := range 40 {
+		all = append(all, synthetic(fmt.Sprintf("GPU %02d", i), 20, 1_000_000*(i+1))...)
+	}
+	f := newFake(t, pool(all))
+	offers, complete, err := fetch(t, f)
+	if err != nil || !complete || len(offers) != 800 {
+		t.Fatalf("err=%v complete=%v offers=%d", err, complete, len(offers))
+	}
+	if len(f.queries) > 12 {
+		t.Fatalf("want at most 12 queries, got %d", len(f.queries))
 	}
 }
 
 func TestFetch_StillAt512IsIncomplete(t *testing.T) {
-	full := load(t, "bundles_512.json")
-	f := newFake(t, func(q query) []bundle {
-		if q.f("gpu_name")["notin"] != nil {
-			return []bundle{}
-		}
-		return full
-	})
+	f := newFake(t, pool(append(load(t, "bundles_512.json"), synthetic("RTX 4090", 100, 3_000_000)...)))
 	offers, complete, err := fetch(t, f)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if complete {
-		t.Fatal("a per-name query at 512 must make the result incomplete")
+		t.Fatal("a one-name query at 512 must make the result incomplete")
 	}
 	if len(offers) != 512 {
 		t.Fatalf("offers must be kept: %d", len(offers))
+	}
+}
+
+func TestFetch_RetriesOn429(t *testing.T) {
+	fx := load(t, "bundles.json")
+	var calls int
+	f := newFake(t, func(query) []bundle {
+		calls++
+		if calls == 1 {
+			return []bundle{{"status": 429}}
+		}
+		return fx
+	})
+	offers, complete, err := fetch(t, f)
+	if err != nil || !complete || len(offers) != len(fx)-1 {
+		t.Fatalf("err=%v complete=%v offers=%d", err, complete, len(offers))
 	}
 }
 

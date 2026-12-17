@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/offer"
@@ -28,6 +30,19 @@ const pageLimit = 512
 // maxRounds limits the split rounds of one fetch.
 const maxRounds = 10
 
+// groupSize is the number of GPU names in one "in" query of a split.
+const groupSize = 8
+
+// defaultPace is the gap between two queries of one fetch. Vast.ai answers
+// 429 to a burst of queries (seen on 2026-12-17).
+const defaultPace = 500 * time.Millisecond
+
+// maxRetries is the number of retries of a query after 429 or 503.
+const maxRetries = 4
+
+// maxRetryAfter limits the wait that a Retry-After header asks for.
+const maxRetryAfter = time.Minute
+
 // maxBody limits the size of one response.
 const maxBody = 64 << 20
 
@@ -36,6 +51,7 @@ type Source struct {
 	key     string
 	client  *http.Client
 	baseURL string
+	pace    time.Duration
 }
 
 var _ source.Source = (*Source)(nil)
@@ -48,7 +64,13 @@ func New(apiKey string, httpClient *http.Client, baseURL string) *Source {
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
-	return &Source{key: apiKey, client: httpClient, baseURL: strings.TrimRight(baseURL, "/")}
+	return &Source{key: apiKey, client: httpClient, baseURL: strings.TrimRight(baseURL, "/"), pace: defaultPace}
+}
+
+// WithPace sets the gap between two queries of one fetch and returns s.
+func (s *Source) WithPace(d time.Duration) *Source {
+	s.pace = d
+	return s
 }
 
 // Name implements source.Source.
@@ -69,54 +91,114 @@ type ask struct {
 }
 
 // Fetch implements source.Source. When the open query returns pageLimit
-// offers, Fetch queries each GPU name that it saw on its own, and then all
-// other GPU names together. It repeats this until no query is at the limit,
-// so the union of the queries covers every offer.
+// offers, Fetch queries the GPU names that it saw in groups (with "in"),
+// halves a group that is still at the limit, and then queries all other
+// names together (with "notin"). It repeats this until the "notin" query is
+// below the limit, so the union of the queries covers every offer. The
+// result is incomplete when one GPU name alone is at the limit.
 func (s *Source) Fetch(ctx context.Context) (source.Result, error) {
-	asks := map[int64]ask{}
-	add := func(list []ask) {
-		for _, a := range list {
-			asks[a.ID] = a
-		}
-	}
-	first, err := s.query(ctx, nil)
+	f := fetcher{s: s, asks: map[int64]ask{}}
+	first, err := f.query(ctx, nil)
 	if err != nil {
 		return source.Result{}, err
 	}
-	add(first)
-	complete := len(first) < pageLimit
+	if len(first) < pageLimit {
+		return source.Result{Offers: group(f.asks), Complete: true}, nil
+	}
 	queried := map[string]bool{}
 	rest := first
-	for round := 0; !complete && round < maxRounds; round++ {
-		truncated := false
-		for _, name := range newNames(rest, queried) {
-			queried[name] = true
-			list, err := s.query(ctx, map[string]any{"eq": name})
-			if err != nil {
-				return source.Result{Offers: group(asks)}, err
+	for range maxRounds {
+		names := newNames(rest, queried)
+		for i := 0; i < len(names); i += groupSize {
+			chunk := names[i:min(i+groupSize, len(names))]
+			if err := f.split(ctx, chunk); err != nil {
+				return source.Result{Offers: group(f.asks)}, err
 			}
-			add(list)
-			if len(list) >= pageLimit {
-				truncated = true
+			for _, n := range chunk {
+				queried[n] = true
 			}
 		}
-		rest, err = s.query(ctx, map[string]any{"notin": sortedKeys(queried)})
+		rest, err = f.query(ctx, map[string]any{"notin": sortedKeys(queried)})
 		if err != nil {
-			return source.Result{Offers: group(asks)}, err
+			return source.Result{Offers: group(f.asks)}, err
 		}
-		add(rest)
-		complete = !truncated && len(rest) < pageLimit
-		if truncated && len(rest) < pageLimit {
-			// A single GPU name has more offers than one query returns.
-			// More splits by name cannot help.
-			break
+		if len(rest) < pageLimit {
+			return source.Result{Offers: group(f.asks), Complete: !f.truncated}, nil
 		}
 	}
-	return source.Result{Offers: group(asks), Complete: complete}, nil
+	return source.Result{Offers: group(f.asks)}, nil
 }
 
-// query sends one bundles query. gpuName is the optional filter on gpu_name.
+// fetcher is the state of one Fetch.
+type fetcher struct {
+	s         *Source
+	asks      map[int64]ask
+	requests  int
+	truncated bool
+}
+
+// split queries a group of GPU names, and halves the group while the answer
+// is at the limit.
+func (f *fetcher) split(ctx context.Context, names []string) error {
+	list, err := f.query(ctx, map[string]any{"in": names})
+	if err != nil {
+		return err
+	}
+	if len(list) < pageLimit {
+		return nil
+	}
+	if len(names) == 1 {
+		f.truncated = true // more offers of one GPU name than one query returns
+		return nil
+	}
+	half := len(names) / 2
+	if err := f.split(ctx, names[:half]); err != nil {
+		return err
+	}
+	return f.split(ctx, names[half:])
+}
+
+// query sends one query, after the pacing gap, and keeps its asks.
+func (f *fetcher) query(ctx context.Context, gpuName map[string]any) ([]ask, error) {
+	if f.requests > 0 && f.s.pace > 0 {
+		if err := sleep(ctx, f.s.pace); err != nil {
+			return nil, err
+		}
+	}
+	f.requests++
+	list, err := f.s.query(ctx, gpuName)
+	for _, a := range list {
+		f.asks[a.ID] = a
+	}
+	return list, err
+}
+
+// query sends one bundles query and retries it on 429 and 503. gpuName is
+// the optional filter on gpu_name.
 func (s *Source) query(ctx context.Context, gpuName map[string]any) ([]ask, error) {
+	for attempt := 0; ; attempt++ {
+		list, wait, err := s.queryOnce(ctx, gpuName)
+		if wait == noRetry || attempt >= maxRetries {
+			return list, err
+		}
+		if wait == backoff {
+			wait = time.Duration(1<<attempt) * time.Second
+		}
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// Special waits of queryOnce.
+const (
+	noRetry = time.Duration(-1) // do not retry
+	backoff = time.Duration(-2) // retry after the exponential backoff
+)
+
+// queryOnce sends one bundles query. It returns the wait before a retry:
+// a duration, backoff, or noRetry.
+func (s *Source) queryOnce(ctx context.Context, gpuName map[string]any) ([]ask, time.Duration, error) {
 	q := map[string]any{
 		"rentable": map[string]any{"eq": true},
 		"rented":   map[string]any{"eq": false},
@@ -127,35 +209,64 @@ func (s *Source) query(ctx context.Context, gpuName map[string]any) ([]ask, erro
 	}
 	raw, err := json.Marshal(q)
 	if err != nil {
-		return nil, fmt.Errorf("vast: encode query: %w", err)
+		return nil, noRetry, fmt.Errorf("vast: encode query: %w", err)
 	}
 	u := s.baseURL + "/bundles/?" + url.Values{"q": {string(raw)}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("vast: build request: %w", err)
+		return nil, noRetry, fmt.Errorf("vast: build request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+s.key)
 	req.Header.Set("Accept", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
 		// The error of the HTTP client names the URL, not the key.
-		return nil, fmt.Errorf("vast: request: %w", err)
+		return nil, noRetry, fmt.Errorf("vast: request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
-		return nil, fmt.Errorf("vast: HTTP %d", resp.StatusCode)
+		err := fmt.Errorf("vast: HTTP %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+			return nil, retryAfter(resp.Header.Get("Retry-After")), err
+		}
+		return nil, noRetry, err
 	}
 	var doc struct {
 		Offers *[]ask `json:"offers"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&doc); err != nil {
-		return nil, fmt.Errorf("vast: decode response: %w", err)
+		return nil, noRetry, fmt.Errorf("vast: decode response: %w", err)
 	}
 	if doc.Offers == nil {
-		return nil, errors.New("vast: the response has no offers field")
+		return nil, noRetry, errors.New("vast: the response has no offers field")
 	}
-	return *doc.Offers, nil
+	return *doc.Offers, noRetry, nil
+}
+
+// retryAfter reads a Retry-After value in seconds, at most maxRetryAfter.
+// A missing or unreadable value gives backoff.
+func retryAfter(v string) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 {
+		return backoff
+	}
+	return min(time.Duration(n)*time.Second, maxRetryAfter)
+}
+
+// sleep waits for d or until ctx ends.
+func sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // newNames returns the GPU names of list that are not in queried, sorted.
