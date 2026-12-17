@@ -13,6 +13,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Defaults used by New.
@@ -79,9 +81,15 @@ type Server struct {
 	// batchFail holds the external keys whose next batch upsert fails, with
 	// the HTTP status of the per-op error.
 	batchFail map[string]int
-	searches  int
-	schemaRd  int
-	pending   []pendingSchema
+	// IngestDelay holds every metric ingest request this long before it takes
+	// the lock, so that concurrent requests overlap. MaxIngestInFlight
+	// reports the most that overlapped.
+	IngestDelay time.Duration
+	inflight    atomic.Int32
+	maxInflight atomic.Int32
+	searches    int
+	schemaRd    int
+	pending     []pendingSchema
 }
 
 // pendingSchema is the discovery document as it was before a schema write
@@ -141,6 +149,10 @@ func New() *Server {
 	s.Server = httptest.NewServer(http.HandlerFunc(s.handle))
 	return s
 }
+
+// MaxIngestInFlight is the largest number of metric ingest requests that
+// the server handled at the same time.
+func (s *Server) MaxIngestInFlight() int { return int(s.maxInflight.Load()) }
 
 // Requests returns a copy of every request seen so far.
 func (s *Server) Requests() []Request {
@@ -331,6 +343,19 @@ func (s *Server) Attributes() []AttributeSnapshot {
 // --- HTTP ------------------------------------------------------------------
 
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/metrics") {
+		n := s.inflight.Add(1)
+		defer s.inflight.Add(-1)
+		for {
+			m := s.maxInflight.Load()
+			if n <= m || s.maxInflight.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		if s.IngestDelay > 0 {
+			time.Sleep(s.IngestDelay)
+		}
+	}
 	body, _ := io.ReadAll(r.Body)
 	s.mu.Lock()
 	defer s.mu.Unlock()

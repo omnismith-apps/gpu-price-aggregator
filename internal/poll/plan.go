@@ -23,18 +23,12 @@ type Dims struct {
 	Listed                                          bool
 }
 
-// providerNames are the display names of the providers.
-var providerNames = map[string]string{
-	"vast":   "Vast.ai",
-	"runpod": "RunPod",
-	"aws":    "AWS",
-	"vultr":  "Vultr",
-}
-
 // ProviderName returns the display name of a provider key.
 func ProviderName(provider string) string {
-	if n, ok := providerNames[provider]; ok {
-		return n
+	for _, p := range catalog.Providers {
+		if p.Key == provider {
+			return p.Name
+		}
 	}
 	return provider
 }
