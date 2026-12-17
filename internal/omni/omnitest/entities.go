@@ -107,13 +107,21 @@ func (s *Server) searchEntities(w http.ResponseWriter, templateID string, q url.
 	sort.SliceStable(matches, func(i, j int) bool { return matches[i].CreatedAt < matches[j].CreatedAt })
 	data := []map[string]any{}
 	for _, e := range matches {
-		values := map[string]string{} // the compact shape: display values as strings
+		// The compact shape: display values as strings, and the stored ids
+		// of list and reference values in their own maps.
+		values, items, refs := map[string]string{}, map[string]string{}, map[string]string{}
 		for k, v := range e.Values {
 			values[k] = fmt.Sprint(v)
+			if a := s.attrBySlug(k); a != nil && a.RefTemplateID != "" {
+				refs[k] = fmt.Sprint(v)
+			} else if a != nil && len(a.Options) > 0 {
+				items[k] = fmt.Sprint(v)
+			}
 		}
 		rec := map[string]any{
 			"id": e.ID, "template_id": e.TemplateID, "template_slug": t.Slug,
 			"created_at": e.CreatedAt, "updated_at": e.CreatedAt, "attribute_values": values,
+			"list_item_ids": items, "reference_entity_ids": refs,
 		}
 		if e.ExternalKey != "" {
 			rec["external_key"] = e.ExternalKey

@@ -100,9 +100,12 @@ func plainValues(op string, attrs map[string]any) (map[string]omnismithsdk.Entit
 	return values, nil
 }
 
-// KeyedEntity is the id and the external key of one record.
+// KeyedEntity is the id and the external key of one record, with the stored
+// ids of the list and reference attributes that the search asked for.
 type KeyedEntity struct {
 	ID, Key string
+	// Links maps an attribute slug to a list item id or a referenced entity id.
+	Links map[string]string
 }
 
 const (
@@ -112,16 +115,17 @@ const (
 	maxSearchPages = 2000
 )
 
-// KeysWhereTrue returns the id and the external key of each record of the
-// template whose boolean attribute boolSlug is true. It reads the pages in
-// id order until a page is not full. A record without a key is not returned.
-// The search index can lag the most recent writes.
-func (c *Client) KeysWhereTrue(ctx context.Context, templateSlug, boolSlug string) ([]KeyedEntity, error) {
+// RecordsWhereTrue returns each record of the template whose boolean
+// attribute boolSlug is true, with the stored ids of the list and reference
+// attributes links. It reads the pages in id order until a page is not full.
+// A record without a key is not returned. The search index can lag the most
+// recent writes.
+func (c *Client) RecordsWhereTrue(ctx context.Context, templateSlug, boolSlug string, links ...string) ([]KeyedEntity, error) {
 	filter := omnismithsdk.NewEntityFilter(boolSlug, "eq")
 	filter.SetValue(omnismithsdk.StringAsEntityFilterValue(omnismithsdk.PtrString("true")))
 	req := omnismithsdk.NewSearchEntitiesRequest()
 	req.SetFilterGroups([][]omnismithsdk.EntityFilter{{*filter}})
-	req.SetFields([]string{boolSlug})
+	req.SetFields(append([]string{boolSlug}, links...))
 	var out []KeyedEntity
 	for page := range maxSearchPages {
 		res, resp, err := c.sdk.EntityAPI.SearchEntities(ctx, templateSlug).SearchEntitiesRequest(*req).
@@ -131,9 +135,19 @@ func (c *Client) KeysWhereTrue(ctx context.Context, templateSlug, boolSlug strin
 		}
 		data := res.GetData()
 		for _, e := range data {
-			if k := e.GetExternalKey(); k != "" {
-				out = append(out, KeyedEntity{ID: e.GetId(), Key: k})
+			k := e.GetExternalKey()
+			if k == "" {
+				continue
 			}
+			ke := KeyedEntity{ID: e.GetId(), Key: k, Links: map[string]string{}}
+			for _, slug := range links {
+				if id := e.GetReferenceEntityIds()[slug]; id != "" {
+					ke.Links[slug] = id
+				} else if id := e.GetListItemIds()[slug]; id != "" {
+					ke.Links[slug] = id
+				}
+			}
+			out = append(out, ke)
 		}
 		if len(data) < searchPage {
 			return out, nil

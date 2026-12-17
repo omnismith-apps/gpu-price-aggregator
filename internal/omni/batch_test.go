@@ -107,15 +107,20 @@ func TestBatchUpsert_ResultsWithoutIndex(t *testing.T) {
 	}
 }
 
-func TestKeysWhereTrue_ReadsAllPages(t *testing.T) {
+func TestRecordsWhereTrue_ReadsAllPagesWithLinks(t *testing.T) {
 	srv := omnitest.New()
 	t.Cleanup(srv.Close)
 	srv.AddAttribute("is_listed", "boolean")
-	srv.AddTemplate("compute_offer", "Compute offer", "is_listed")
+	srv.AddAttribute("billing_type", "list", "On-demand")
+	srv.AddTemplate("provider", "Provider")
+	srv.AddReference("provider", "provider", "")
+	srv.AddTemplate("compute_offer", "Compute offer", "is_listed", "billing_type", "provider")
+	providerID := srv.AddEntity("provider", map[string]any{}, "")
+	billingID := srv.Attributes()[1].OptionIDs["On-demand"]
 	want := map[string]string{}
 	for i := range 250 {
 		key := fmt.Sprintf("vast:%d:1", i)
-		want[key] = srv.AddEntity("compute_offer", map[string]any{"is_listed": true}, "")
+		want[key] = srv.AddEntity("compute_offer", map[string]any{"is_listed": true, "provider": providerID, "billing_type": billingID}, "")
 		srv.SetEntityKey(want[key], key)
 	}
 	for i := range 2 {
@@ -124,7 +129,7 @@ func TestKeysWhereTrue_ReadsAllPages(t *testing.T) {
 	}
 	c := newClient(t, srv, omnitest.Token, omnitest.ProjectID)
 
-	got, err := c.KeysWhereTrue(context.Background(), "compute_offer", "is_listed")
+	got, err := c.RecordsWhereTrue(context.Background(), "compute_offer", "is_listed", "provider", "billing_type")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +139,9 @@ func TestKeysWhereTrue_ReadsAllPages(t *testing.T) {
 	for _, e := range got {
 		if want[e.Key] != e.ID {
 			t.Fatalf("record %+v: want id %q", e, want[e.Key])
+		}
+		if e.Links["provider"] != providerID || e.Links["billing_type"] != billingID {
+			t.Fatalf("record %+v: links", e)
 		}
 	}
 }

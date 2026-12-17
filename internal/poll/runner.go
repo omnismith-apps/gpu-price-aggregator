@@ -194,6 +194,7 @@ func (r *Runner) option(attr, value string) string {
 type write struct {
 	op      omni.Upsert
 	dims    Dims
+	links   map[string]string
 	delist  bool
 	setSeen bool
 }
@@ -267,13 +268,20 @@ func (r *Runner) writes(ctx context.Context, name string, ch Changes, now time.T
 				if rec, ok := r.st.Get(u.Key); ok && !rec.Seeded {
 					prev = &rec.Dims
 				}
-				attrs := r.offerAttrs(u.Dims, prev, providerID, modelID)
+				attrs := r.offerAttrs(u.Dims, prev)
+				links := map[string]string{
+					"provider": providerID, "gpu_model": modelID,
+					"billing_type": r.option("billing_type", string(u.Dims.Billing)),
+				}
+				for slug, id := range links {
+					attrs[slug] = id
+				}
 				if u.WriteLastSeen {
 					attrs["last_seen_at"] = stamp(now)
 				}
 				out = append(out, write{
 					op:   omni.Upsert{Template: catalog.TemplateOffer, Key: u.Key, Attrs: attrs},
-					dims: u.Dims, setSeen: u.WriteLastSeen,
+					dims: u.Dims, links: links, setSeen: u.WriteLastSeen,
 				})
 			}
 		}
@@ -282,8 +290,14 @@ func (r *Runner) writes(ctx context.Context, name string, ch Changes, now time.T
 		rec, _ := r.st.Get(key)
 		dims := rec.Dims
 		dims.Listed = false
+		attrs := map[string]any{"is_listed": false}
+		for slug, id := range rec.Links {
+			if id != "" {
+				attrs[slug] = id
+			}
+		}
 		out = append(out, write{
-			op:   omni.Upsert{Template: catalog.TemplateOffer, Key: key, Attrs: map[string]any{"is_listed": false}},
+			op:   omni.Upsert{Template: catalog.TemplateOffer, Key: key, Attrs: attrs},
 			dims: dims, delist: true,
 		})
 	}
@@ -321,6 +335,7 @@ func (r *Runner) applyWrites(ctx context.Context, writes []write, now time.Time,
 			rec.Dims = w.dims
 			if !w.delist {
 				rec.Seeded = false // a full write: the dims are now known
+				rec.Links = w.links
 			}
 			if w.setSeen || !had {
 				rec.LastSeenWritten = now
@@ -354,20 +369,15 @@ func (r *Runner) logWriteError(key string, err error) {
 	r.log.Error("write failed: sent again next poll", "key", key, "error", err)
 }
 
-// offerAttrs returns the attribute values of a compute_offer record. With a
-// previous state it returns only the values that changed. A zero hardware
-// value is unknown and is not written.
-func (r *Runner) offerAttrs(d Dims, prev *Dims, providerID, modelID string) map[string]any {
+// offerAttrs returns the attribute values of a compute_offer record, except
+// RequiredLinks: the caller adds them to every write. With a previous state
+// it returns only the values that changed. A zero hardware value is unknown
+// and is not written.
+func (r *Runner) offerAttrs(d Dims, prev *Dims) map[string]any {
 	attrs := map[string]any{}
 	changed := func(f func(Dims) any) bool { return prev == nil || f(*prev) != f(d) }
 	if changed(func(x Dims) any { return x.Name }) {
 		attrs["name"] = d.Name
-	}
-	if changed(func(x Dims) any { return x.Provider }) {
-		attrs["provider"] = providerID
-	}
-	if changed(func(x Dims) any { return x.GPUModel }) {
-		attrs["gpu_model"] = modelID
 	}
 	if changed(func(x Dims) any { return x.GPUCount }) {
 		attrs["gpu_count"] = d.GPUCount
@@ -396,9 +406,6 @@ func (r *Runner) offerAttrs(d Dims, prev *Dims, providerID, modelID string) map[
 	}
 	if changed(func(x Dims) any { return x.Jurisdiction }) {
 		attrs["jurisdiction"] = r.option("jurisdiction", string(d.Jurisdiction))
-	}
-	if changed(func(x Dims) any { return x.Billing }) {
-		attrs["billing_type"] = r.option("billing_type", string(d.Billing))
 	}
 	if changed(func(x Dims) any { return x.Listed }) {
 		attrs["is_listed"] = d.Listed

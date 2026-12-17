@@ -278,6 +278,42 @@ func TestRunner_UnchangedOfferOnlyIngests(t *testing.T) {
 	}
 }
 
+// opAttrs returns the attributes of the operation for key in the last batch.
+func opAttrs(t *testing.T, srv *omnitest.Server, key string) map[string]any {
+	t.Helper()
+	batches := requestsTo(srv, "POST", "/entities/batch")
+	var body struct {
+		Operations []struct {
+			Key        string         `json:"external_key"`
+			Attributes map[string]any `json:"attributes"`
+		} `json:"operations"`
+	}
+	if err := json.Unmarshal([]byte(batches[len(batches)-1].Body), &body); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range body.Operations {
+		if op.Key == key {
+			return op.Attributes
+		}
+	}
+	t.Fatalf("no operation for %s in the last batch", key)
+	return nil
+}
+
+// requiredLinks are the attributes that the project rule "Required offer
+// links" requires. The platform can check the rule against a stored record
+// that lags the writes, so every write sends them.
+var requiredLinks = []string{"provider", "gpu_model", "billing_type"}
+
+func hasLinks(t *testing.T, attrs map[string]any) {
+	t.Helper()
+	for _, slug := range requiredLinks {
+		if v, _ := attrs[slug].(string); v == "" {
+			t.Fatalf("no %s in the write: %v", slug, attrs)
+		}
+	}
+}
+
 func TestRunner_ChangeWritesOnlyChangedValues(t *testing.T) {
 	env := newRun(t)
 	a := vastOffer("vast:1:1", 0.5)
@@ -300,9 +336,10 @@ func TestRunner_ChangeWritesOnlyChangedValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	attrs := body.Operations[0].Attributes
-	if len(attrs) != 2 || attrs["price_per_gpu_hour_current"] == nil || attrs["last_seen_at"] != "2026-12-17T12:15:00Z" {
-		t.Fatalf("want only the changed price and last_seen_at: %v", attrs)
+	if len(attrs) != 5 || attrs["price_per_gpu_hour_current"] == nil || attrs["last_seen_at"] != "2026-12-17T12:15:00Z" {
+		t.Fatalf("want only the changed price, last_seen_at and the required links: %v", attrs)
 	}
+	hasLinks(t, attrs)
 }
 
 func TestRunner_DelistWritesFlagAndZero(t *testing.T) {
@@ -318,6 +355,7 @@ func TestRunner_DelistWritesFlagAndZero(t *testing.T) {
 	if sum.Delisted != 1 || sum.Errors != 0 {
 		t.Fatalf("summary: %+v", sum)
 	}
+	hasLinks(t, opAttrs(t, env.srv, "vast:A:1"))
 	rec := entitiesOf(env.srv, "compute_offer")["vast:A:1"]
 	if rec.Values["is_listed"] != false {
 		t.Fatalf("is_listed: %v", rec.Values["is_listed"])
@@ -500,6 +538,12 @@ func TestRunner_RestartDelistsOfferGoneWhileDown(t *testing.T) {
 		t.Fatalf("summary: %+v", sum)
 	}
 	recs := entitiesOf(env.srv, "compute_offer")
+	delist := opAttrs(t, env.srv, "vast:A:1")
+	for _, slug := range requiredLinks {
+		if delist[slug] != recs["vast:A:1"].Values[slug] {
+			t.Fatalf("delist of a seeded record: %s = %v, want %v", slug, delist[slug], recs["vast:A:1"].Values[slug])
+		}
+	}
 	if recs["vast:A:1"].Values["is_listed"] != false {
 		t.Fatalf("A is_listed: %v", recs["vast:A:1"].Values["is_listed"])
 	}

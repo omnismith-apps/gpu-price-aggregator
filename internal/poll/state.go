@@ -24,7 +24,16 @@ type Record struct {
 	// this process did not write it yet. Its Dims hold only Provider and
 	// Listed, so the next write of the key sends all values.
 	Seeded bool
+	// Links maps each slug of RequiredLinks to the stored id: the provider
+	// and gpu_model entity ids and the billing_type list item id.
+	Links map[string]string
 }
+
+// RequiredLinks are the compute_offer attributes that the project rule
+// "Required offer links" requires. The platform can check the rule against
+// a stored record that lags the writes by many minutes. So every
+// compute_offer write sends these values, also when they did not change.
+var RequiredLinks = []string{"provider", "gpu_model", "billing_type"}
 
 // State holds the last written dimensions per offer key. It is in memory
 // only. It is safe for concurrent use by the pollers of several sources.
@@ -67,10 +76,10 @@ func (s *State) KeysOf(provider string) []string {
 	return out
 }
 
-// Lister reads the keys of the records whose boolean attribute is true.
+// Lister reads the records whose boolean attribute is true.
 // *omni.Client satisfies it.
 type Lister interface {
-	KeysWhereTrue(ctx context.Context, templateSlug, boolSlug string) ([]omni.KeyedEntity, error)
+	RecordsWhereTrue(ctx context.Context, templateSlug, boolSlug string, links ...string) ([]omni.KeyedEntity, error)
 }
 
 var _ Lister = (*omni.Client)(nil)
@@ -81,13 +90,13 @@ var _ Lister = (*omni.Client)(nil)
 // the part of the key before the first colon. It returns the number of
 // records put into st.
 func Seed(ctx context.Context, l Lister, st *State) (int, error) {
-	recs, err := l.KeysWhereTrue(ctx, catalog.TemplateOffer, "is_listed")
+	recs, err := l.RecordsWhereTrue(ctx, catalog.TemplateOffer, "is_listed", RequiredLinks...)
 	if err != nil {
 		return 0, fmt.Errorf("read the listed offers: %w", err)
 	}
 	for _, e := range recs {
 		provider, _, _ := strings.Cut(e.Key, ":")
-		st.Put(e.Key, Record{EntityID: e.ID, Dims: Dims{Provider: provider, Listed: true}, Seeded: true})
+		st.Put(e.Key, Record{EntityID: e.ID, Dims: Dims{Provider: provider, Listed: true}, Seeded: true, Links: e.Links})
 	}
 	return len(recs), nil
 }
