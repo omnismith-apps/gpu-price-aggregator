@@ -79,7 +79,7 @@ func (a *App) sources(s config.Settings, log *slog.Logger) []source.Source {
 	for _, name := range s.Sources {
 		switch name {
 		case "vast":
-			out = append(out, vast.New(s.VastAPIKey, hc, ""))
+			out = append(out, vast.New(s.VastAPIKey, hc, "").WithLogger(log))
 		case "runpod":
 			out = append(out, runpod.New(hc, ""))
 		case "aws":

@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
@@ -33,9 +35,17 @@ const maxRounds = 10
 // groupSize is the number of GPU names in one "in" query of a split.
 const groupSize = 8
 
-// defaultPace is the gap between two queries of one fetch. Vast.ai answers
-// 429 to a burst of queries (seen on 2026-12-17).
+// defaultPace is the gap between two queries of one fetch. The 429 answer
+// seen on 2026-12-17 was the daily quota of rows, not a rate limit, so a
+// longer gap does not help.
 const defaultPace = 500 * time.Millisecond
+
+// groupRows is the most rows (from the last fetch) that one "in" group of a
+// planned fetch may hold. It is below pageLimit to leave room for growth.
+const groupRows = 400
+
+// maxQuotaBody limits the size of the body that is read from a 429 answer.
+const maxQuotaBody = 64 << 10
 
 // maxRetries is the number of retries of a query after 429 or 503.
 const maxRetries = 4
@@ -46,12 +56,23 @@ const maxRetryAfter = time.Minute
 // maxBody limits the size of one response.
 const maxBody = 64 << 20
 
-// Source reads Vast.ai.
+// ErrQuotaExhausted means that the daily quota of search rows is gone. Use
+// errors.Is to detect it. The message gives the reset time in UTC.
+var ErrQuotaExhausted = errors.New("vast: daily search quota exhausted")
+
+// Source reads Vast.ai. One Source must live for all polls, because it
+// keeps the GPU name counts and the quota reset time between fetches.
 type Source struct {
 	key     string
 	client  *http.Client
 	baseURL string
 	pace    time.Duration
+	log     *slog.Logger
+	now     func() time.Time
+
+	mu         sync.Mutex
+	counts     map[string]int // asks per GPU name, from the last fetch without error
+	quotaUntil time.Time      // no request before this time
 }
 
 var _ source.Source = (*Source)(nil)
@@ -64,7 +85,23 @@ func New(apiKey string, httpClient *http.Client, baseURL string) *Source {
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
-	return &Source{key: apiKey, client: httpClient, baseURL: strings.TrimRight(baseURL, "/"), pace: defaultPace}
+	return &Source{key: apiKey, client: httpClient, baseURL: strings.TrimRight(baseURL, "/"), pace: defaultPace, log: slog.Default(), now: time.Now}
+}
+
+// WithLogger sets the logger for the summary of each fetch and returns s.
+func (s *Source) WithLogger(l *slog.Logger) *Source {
+	if l != nil {
+		s.log = l
+	}
+	return s
+}
+
+// WithClock sets the clock that Fetch uses for the quota reset and returns s.
+func (s *Source) WithClock(now func() time.Time) *Source {
+	if now != nil {
+		s.now = now
+	}
+	return s
 }
 
 // WithPace sets the gap between two queries of one fetch and returns s.
@@ -90,23 +127,62 @@ type ask struct {
 	Geolocation       *string `json:"geolocation"`
 }
 
-// Fetch implements source.Source. When the open query returns pageLimit
-// offers, Fetch queries the GPU names that it saw in groups (with "in"),
-// halves a group that is still at the limit, and then queries all other
-// names together (with "notin"). It repeats this until the "notin" query is
-// below the limit, so the union of the queries covers every offer. The
-// result is incomplete when one GPU name alone is at the limit.
-func (s *Source) Fetch(ctx context.Context) (source.Result, error) {
-	f := fetcher{s: s, asks: map[int64]ask{}}
-	first, err := f.query(ctx, nil)
-	if err != nil {
-		return source.Result{}, err
+// Fetch implements source.Source. Until the quota reset time, Fetch returns
+// ErrQuotaExhausted and sends no request.
+//
+// When the Source has no GPU name counts, Fetch sends the open query. When
+// that query returns pageLimit offers, Fetch queries the GPU names that it
+// saw in groups (with "in"), halves a group that is still at the limit, and
+// then queries all other names together (with "notin"). It repeats this
+// until the "notin" query is below the limit, so the union of the queries
+// covers every offer. The result is incomplete when one GPU name alone is at
+// the limit.
+//
+// When the Source has the counts of the last fetch without error, Fetch skips the
+// open query. It packs the known names into "in" groups of at most
+// groupRows rows, and sends one "notin" query for all other names. A query
+// at the limit uses the split logic above.
+func (s *Source) Fetch(ctx context.Context) (res source.Result, err error) {
+	if until := s.quotaReset(); s.now().Before(until) {
+		return source.Result{}, quotaError(until)
 	}
-	if len(first) < pageLimit {
-		return source.Result{Offers: group(f.asks), Complete: true}, nil
-	}
+	f := &fetcher{s: s, asks: map[int64]ask{}}
+	known := s.knownCounts()
+	defer func() {
+		// Keep the counts also when one GPU name is at the limit. Without
+		// them, each later fetch sends the open query again and uses more rows.
+		if err == nil {
+			s.remember(f.asks)
+		}
+		f.report(known != nil, res.Complete, err)
+	}()
 	queried := map[string]bool{}
-	rest := first
+	var rest []ask
+	if known != nil {
+		for _, chunk := range pack(known) {
+			if err := f.split(ctx, chunk); err != nil {
+				return source.Result{Offers: group(f.asks)}, err
+			}
+			for _, n := range chunk {
+				queried[n] = true
+			}
+		}
+		rest, err = f.query(ctx, map[string]any{"notin": sortedKeys(queried)})
+		if err != nil {
+			return source.Result{Offers: group(f.asks)}, err
+		}
+		if len(rest) < pageLimit {
+			return source.Result{Offers: group(f.asks), Complete: !f.truncated}, nil
+		}
+	} else {
+		rest, err = f.query(ctx, nil)
+		if err != nil {
+			return source.Result{}, err
+		}
+		if len(rest) < pageLimit {
+			return source.Result{Offers: group(f.asks), Complete: true}, nil
+		}
+	}
 	for range maxRounds {
 		names := newNames(rest, queried)
 		for i := 0; i < len(names); i += groupSize {
@@ -129,12 +205,99 @@ func (s *Source) Fetch(ctx context.Context) (source.Result, error) {
 	return source.Result{Offers: group(f.asks)}, nil
 }
 
+// quotaReset returns the time before which no request may be sent.
+func (s *Source) quotaReset() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.quotaUntil
+}
+
+// knownCounts returns a copy of the counts of the last fetch without error, or
+// nil when there are none.
+func (s *Source) knownCounts() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.counts) == 0 {
+		return nil
+	}
+	out := make(map[string]int, len(s.counts))
+	for k, v := range s.counts {
+		out[k] = v
+	}
+	return out
+}
+
+// remember keeps the number of asks of each GPU name.
+func (s *Source) remember(asks map[int64]ask) {
+	counts := map[string]int{}
+	for _, a := range asks {
+		counts[a.GPUName]++
+	}
+	s.mu.Lock()
+	s.counts = counts
+	s.mu.Unlock()
+}
+
+// pack puts the names in groups. The counts of one group sum to groupRows or
+// less. A name with a higher count has a group of its own.
+func pack(counts map[string]int) [][]string {
+	var out [][]string
+	var cur []string
+	sum := 0
+	for _, n := range sortedCountKeys(counts) {
+		c := counts[n]
+		if len(cur) > 0 && sum+c > groupRows {
+			out = append(out, cur)
+			cur, sum = nil, 0
+		}
+		cur = append(cur, n)
+		sum += c
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
+func sortedCountKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// quotaError makes the error for a quota that resets at t.
+func quotaError(t time.Time) error {
+	return fmt.Errorf("%w: resets at %s UTC", ErrQuotaExhausted, t.UTC().Format("2006-01-02 15:04:05"))
+}
+
 // fetcher is the state of one Fetch.
 type fetcher struct {
 	s         *Source
 	asks      map[int64]ask
 	requests  int
+	rows      int
+	remaining string // last x-ratelimit-remaining value
 	truncated bool
+}
+
+// report logs the summary of one fetch.
+func (f *fetcher) report(planned, complete bool, err error) {
+	remaining := f.remaining
+	if remaining == "" {
+		remaining = "unknown"
+	}
+	attrs := []any{
+		"requests", f.requests, "rows", f.rows, "offers", len(f.asks),
+		"ratelimit_remaining", remaining, "planned", planned, "complete", complete,
+	}
+	if err != nil {
+		f.s.log.Warn("vast: fetch failed", append(attrs, "err", err)...)
+		return
+	}
+	f.s.log.Info("vast: fetch done", attrs...)
 }
 
 // split queries a group of GPU names, and halves the group while the answer
@@ -166,7 +329,8 @@ func (f *fetcher) query(ctx context.Context, gpuName map[string]any) ([]ask, err
 		}
 	}
 	f.requests++
-	list, err := f.s.query(ctx, gpuName)
+	list, err := f.s.query(ctx, gpuName, &f.remaining)
+	f.rows += len(list)
 	for _, a := range list {
 		f.asks[a.ID] = a
 	}
@@ -175,9 +339,10 @@ func (f *fetcher) query(ctx context.Context, gpuName map[string]any) ([]ask, err
 
 // query sends one bundles query and retries it on 429 and 503. gpuName is
 // the optional filter on gpu_name.
-func (s *Source) query(ctx context.Context, gpuName map[string]any) ([]ask, error) {
+// It writes the last x-ratelimit-remaining value to remaining.
+func (s *Source) query(ctx context.Context, gpuName map[string]any, remaining *string) ([]ask, error) {
 	for attempt := 0; ; attempt++ {
-		list, wait, err := s.queryOnce(ctx, gpuName)
+		list, wait, err := s.queryOnce(ctx, gpuName, remaining)
 		if wait == noRetry || attempt >= maxRetries {
 			return list, err
 		}
@@ -198,7 +363,7 @@ const (
 
 // queryOnce sends one bundles query. It returns the wait before a retry:
 // a duration, backoff, or noRetry.
-func (s *Source) queryOnce(ctx context.Context, gpuName map[string]any) ([]ask, time.Duration, error) {
+func (s *Source) queryOnce(ctx context.Context, gpuName map[string]any, remaining *string) ([]ask, time.Duration, error) {
 	q := map[string]any{
 		"rentable": map[string]any{"eq": true},
 		"rented":   map[string]any{"eq": false},
@@ -224,8 +389,19 @@ func (s *Source) queryOnce(ctx context.Context, gpuName map[string]any) ([]ask, 
 		return nil, noRetry, fmt.Errorf("vast: request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if v := resp.Header.Get("X-Ratelimit-Remaining"); v != "" {
+		*remaining = v
+	}
 	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxQuotaBody))
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+		if resp.StatusCode == http.StatusTooManyRequests && isQuota(resp.Header, body) {
+			reset := s.resetTime(resp.Header)
+			s.mu.Lock()
+			s.quotaUntil = reset
+			s.mu.Unlock()
+			return nil, noRetry, quotaError(reset)
+		}
 		err := fmt.Errorf("vast: HTTP %d", resp.StatusCode)
 		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 			return nil, retryAfter(resp.Header.Get("Retry-After")), err
@@ -242,6 +418,33 @@ func (s *Source) queryOnce(ctx context.Context, gpuName map[string]any) ([]ask, 
 		return nil, noRetry, errors.New("vast: the response has no offers field")
 	}
 	return *doc.Offers, noRetry, nil
+}
+
+// isQuota tells if a 429 answer means that the daily quota is gone.
+func isQuota(h http.Header, body []byte) bool {
+	var doc struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &doc) == nil && doc.Error == "search_quota_exceeded" {
+		return true
+	}
+	return strings.TrimSpace(h.Get("X-Ratelimit-Remaining")) == "0"
+}
+
+// resetTime finds the time when the quota resets. It reads x-ratelimit-reset
+// (unix seconds), then Retry-After (seconds), then uses the next 00:00 UTC.
+func (s *Source) resetTime(h http.Header) time.Time {
+	now := s.now()
+	if n, err := strconv.ParseInt(strings.TrimSpace(h.Get("X-Ratelimit-Reset")), 10, 64); err == nil {
+		if t := time.Unix(n, 0); t.After(now) {
+			return t.UTC()
+		}
+	}
+	if n, err := strconv.ParseInt(strings.TrimSpace(h.Get("Retry-After")), 10, 64); err == nil && n > 0 {
+		return now.Add(time.Duration(n) * time.Second).UTC()
+	}
+	y, m, d := now.UTC().Date()
+	return time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
 }
 
 // retryAfter reads a Retry-After value in seconds, at most maxRetryAfter.
