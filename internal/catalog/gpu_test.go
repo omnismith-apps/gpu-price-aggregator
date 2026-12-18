@@ -99,3 +99,61 @@ func TestUnknownModel_Slug(t *testing.T) {
 		t.Errorf("Foo X1: %+v", m)
 	}
 }
+
+// The GPU names that RunPod and Vast.ai reported in December 2026 and that
+// the first catalog did not know. Each name maps to an NVIDIA model.
+func TestLookupGPU_ReportedNames(t *testing.T) {
+	for name, slug := range map[string]string{
+		"NVIDIA B300 SXM6 PC":                                      "b300",
+		"NVIDIA RTX PRO 4500 Blackwell Server Edition":             "rtx-pro-4500-s",
+		"NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 1g.24gb": "rtx-pro-6000-s-mig-1g-24gb",
+		"NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 2g.48gb": "rtx-pro-6000-s-mig-2g-48gb",
+		"A16":              "a16",
+		"A30":              "a30",
+		"A800 PCIE":        "a800-pcie-80gb",
+		"CMP 170HX":        "cmp-170hx",
+		"GB10":             "gb10",
+		"GB300":            "gb300",
+		"GTX 1050 Ti":      "gtx-1050-ti",
+		"GTX 1060":         "gtx-1060",
+		"GTX 1070":         "gtx-1070",
+		"GTX 1070 Ti":      "gtx-1070-ti",
+		"GTX 1080":         "gtx-1080",
+		"GTX 1080 Ti":      "gtx-1080-ti",
+		"GTX 1650":         "gtx-1650",
+		"GTX 1660":         "gtx-1660",
+		"GTX 1660 S":       "gtx-1660-super",
+		"GTX 1660 Ti":      "gtx-1660-ti",
+		"Q RTX 4000":       "quadro-rtx-4000",
+		"Q RTX 5000":       "quadro-rtx-5000",
+		"Q RTX 6000":       "quadro-rtx-6000",
+		"Q RTX 8000":       "quadro-rtx-8000",
+		"Quadro P2000":     "quadro-p2000",
+		"Quadro P4000":     "quadro-p4000",
+		"RTX 2060":         "rtx-2060",
+		"RTX 2060S":        "rtx-2060-super",
+		"RTX 2070":         "rtx-2070",
+		"RTX 2070S":        "rtx-2070-super",
+		"RTX 3060 laptop":  "rtx-3060-laptop",
+		"RTX 3070 laptop":  "rtx-3070-laptop",
+		"RTX 4060 laptop":  "rtx-4060-laptop",
+		"RTX 4070 laptop":  "rtx-4070-laptop",
+		"RTX 4080 laptop":  "rtx-4080-laptop",
+		"RTX 4090D":        "rtx-4090d",
+		"RTX 5090D":        "rtx-5090d",
+		"RTX 5880Ada":      "rtx-5880-ada",
+		"RTX 6000D":        "rtx-6000d",
+		"RTX PRO 4000 SFF": "rtx-pro-4000-sff",
+		"Tesla P100":       "p100",
+		"Tesla P40":        "p40",
+		"Tesla P4":         "p4",
+		"Tesla V100S":      "v100s",
+		"Titan RTX":        "titan-rtx",
+		"Titan Xp":         "titan-xp",
+	} {
+		m, ok := catalog.LookupGPU(name)
+		if !ok || m.Slug != slug || m.Vendor != "NVIDIA" {
+			t.Errorf("%q: got %q vendor=%q found=%v, want %q", name, m.Slug, m.Vendor, ok, slug)
+		}
+	}
+}
