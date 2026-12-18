@@ -146,7 +146,10 @@ func (r *Runner) gpuModel(o offer.Offer) catalog.GPUModel {
 	}
 	if !ok && !r.warned[o.SourceGPUName] {
 		r.warned[o.SourceGPUName] = true
-		r.log.Warn("unknown GPU model: add it to the catalog", "source", o.Provider, "source_gpu_name", o.SourceGPUName, "gpu_model", m.Slug)
+		// The gpu_model record is created or updated by its key. The catalog
+		// in code gives the vendor, VRAM and aliases, so add the name there.
+		r.log.Warn("GPU name not in the code catalog: gpu_model record uses vendor Other and no VRAM",
+			"source", o.Provider, "source_gpu_name", o.SourceGPUName, "gpu_model", m.Slug)
 	}
 	return m
 }
