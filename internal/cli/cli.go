@@ -9,9 +9,13 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/omnismith-apps/go-kit/omni"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/config"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni"
 )
+
+// appName is the product name in the User-Agent of the Omnismith client.
+const appName = "gpu-price-aggregator"
 
 // Exit codes.
 const (
@@ -76,7 +80,7 @@ func (a *App) logger(level string) *slog.Logger {
 func (a *App) client(s config.Settings, log *slog.Logger) (*omni.Client, error) {
 	return omni.New(omni.Settings{
 		BaseURL: s.BaseURL, Token: s.Token, ProjectID: s.ProjectID,
-		Retries: omni.DefaultRetries, Version: a.Version, Logger: log,
+		Retries: omni.DefaultRetries, AppName: appName, Version: a.Version, Logger: log,
 	})
 }
 

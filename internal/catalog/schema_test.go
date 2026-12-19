@@ -5,12 +5,12 @@ import (
 	"sort"
 	"testing"
 
+	"github.com/omnismith-apps/go-kit/schema"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/manifest"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/schema"
 )
 
-func attrsOf(d manifest.Desired, template string) []string {
+func attrsOf(d schema.Desired, template string) []string {
 	var out []string
 	for _, a := range d.Attributes {
 		for _, t := range a.Templates {
@@ -23,13 +23,13 @@ func attrsOf(d manifest.Desired, template string) []string {
 	return out
 }
 
-func attr(d manifest.Desired, slug string) manifest.DesiredAttribute {
+func attr(d schema.Desired, slug string) schema.DesiredAttribute {
 	for _, a := range d.Attributes {
 		if a.Slug == slug {
 			return a
 		}
 	}
-	return manifest.DesiredAttribute{}
+	return schema.DesiredAttribute{}
 }
 
 func TestDesired_MatchesSpec(t *testing.T) {
@@ -67,18 +67,18 @@ func TestDesired_MatchesSpec(t *testing.T) {
 		"vendor":       {"NVIDIA", "AMD", "Intel", "Other"},
 	} {
 		a := attr(d, slug)
-		if a.Kind != manifest.KindList || !reflect.DeepEqual(a.Options, want) {
+		if a.Kind != schema.KindList || !reflect.DeepEqual(a.Options, want) {
 			t.Fatalf("%s: kind %s options %v, want list %v", slug, a.Kind, a.Options, want)
 		}
 	}
 	for _, slug := range []string{"provider", "gpu_model"} {
 		a := attr(d, slug)
-		if a.Kind != manifest.KindReference || a.Target != slug || a.Display != "name" {
+		if a.Kind != schema.KindReference || a.Target != slug || a.Display != "name" {
 			t.Fatalf("%s: %+v, want reference to %s with display name", slug, a, slug)
 		}
 	}
 	for _, slug := range []string{"price_per_hour_usd", "price_per_gpu_hour_usd", "available", "available_units"} {
-		if k := attr(d, slug).Kind; k != manifest.KindMetric {
+		if k := attr(d, slug).Kind; k != schema.KindMetric {
 			t.Fatalf("%s: kind %s, want metric", slug, k)
 		}
 	}

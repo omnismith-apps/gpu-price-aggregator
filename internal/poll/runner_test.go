@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/omnismith-apps/go-kit/omni"
+	"github.com/omnismith-apps/go-kit/omni/omnitest"
+	"github.com/omnismith-apps/go-kit/schema"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/manifest"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/offer"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni/omnitest"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/poll"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/source"
 )
@@ -27,14 +28,14 @@ func project(t *testing.T) (*omnitest.Server, *omni.Client, map[string]map[strin
 	t.Cleanup(srv.Close)
 	d := catalog.Desired()
 	byTemplate := map[string][]string{}
-	var refs []manifest.DesiredAttribute
+	var refs []schema.DesiredAttribute
 	for _, a := range d.Attributes {
-		if a.Kind == manifest.KindReference {
+		if a.Kind == schema.KindReference {
 			refs = append(refs, a)
 			continue
 		}
 		typ := string(a.Kind)
-		if a.Kind == manifest.KindText {
+		if a.Kind == schema.KindText {
 			typ = "string"
 		}
 		srv.AddAttribute(a.Slug, typ, a.Options...)

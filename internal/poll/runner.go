@@ -12,9 +12,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/omnismith-apps/go-kit/omni"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/offer"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/source"
 )
 

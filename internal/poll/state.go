@@ -10,8 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omnismith-apps/go-kit/omni"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni"
 )
 
 // Record is what the state knows about one compute_offer record: the

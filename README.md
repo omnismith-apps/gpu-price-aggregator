@@ -146,5 +146,5 @@ make test-race
 ```
 
 Tests never call a real API. The Omnismith API is faked with `net/http/httptest`
-(`internal/omni/omnitest`). The source parsers use saved responses in
+(`omnitest` from [go-kit](https://github.com/omnismith-apps/go-kit)). The source parsers use saved responses in
 `internal/source/*/testdata`.

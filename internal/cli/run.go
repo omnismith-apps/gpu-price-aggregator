@@ -9,10 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omnismith-apps/go-kit/schema"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/config"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/poll"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/schema"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/source"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/source/awsspot"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/source/runpod"

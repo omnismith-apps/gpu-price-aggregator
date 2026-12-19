@@ -3,11 +3,13 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/omnismith-apps/go-kit/omni/omnitest"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/cli"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/omni/omnitest"
 )
 
 func app(srv *omnitest.Server, extra map[string]string) (*cli.App, *bytes.Buffer, *bytes.Buffer) {
@@ -84,5 +86,23 @@ func TestSchemaPlan_RetriesTransientError(t *testing.T) {
 	a, out, errb := app(srv, nil)
 	if code := a.Main(ctx, []string{"schema", "plan"}); code != cli.ExitOK {
 		t.Fatalf("plan after one 503: exit %d\n%s%s", code, out, errb)
+	}
+}
+
+// The User-Agent names this application, not the library.
+func TestClient_UserAgentNamesTheApplication(t *testing.T) {
+	srv := omnitest.New()
+	defer srv.Close()
+	var agents []string
+	srv.Before = func(r *http.Request) { agents = append(agents, r.Header.Get("User-Agent")) }
+	a, _, _ := app(srv, nil)
+	a.Main(context.Background(), []string{"schema", "plan"})
+	if len(agents) == 0 {
+		t.Fatal("no request reached the fake API")
+	}
+	for _, ua := range agents {
+		if ua != "gpu-price-aggregator/test" {
+			t.Fatalf("User-Agent = %q, want gpu-price-aggregator/test", ua)
+		}
 	}
 }

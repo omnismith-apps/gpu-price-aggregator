@@ -11,13 +11,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/omnismith-apps/go-kit/omni"
 )
 
 // Environment variables.
 const (
-	EnvToken       = "OMNISMITH_ACCESS_TOKEN"
-	EnvProjectID   = "OMNISMITH_PROJECT_ID"
-	EnvBaseURL     = "OMNISMITH_BASE_URL"
+	EnvToken       = omni.EnvToken
+	EnvProjectID   = omni.EnvProjectID
+	EnvBaseURL     = omni.EnvBaseURL
 	EnvVastKey     = "VAST_API_KEY"
 	EnvSources     = "AGGREGATOR_SOURCES"
 	EnvInterval    = "AGGREGATOR_INTERVAL"

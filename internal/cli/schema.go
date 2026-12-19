@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/omnismith-apps/go-kit/schema"
+
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/catalog"
 	"github.com/omnismith-apps/gpu-price-aggregator/internal/config"
-	"github.com/omnismith-apps/gpu-price-aggregator/internal/schema"
 )
 
 func (a *App) schema(ctx context.Context, args []string) int {
