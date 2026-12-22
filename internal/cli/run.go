@@ -62,6 +62,7 @@ func (a *App) run(ctx context.Context, args []string) int {
 		LastSeenRefresh:   lastSeenRefresh,
 		DryRun:            s.DryRun,
 		ListOptions:       schema.ResolvedFrom(cur).ListItems,
+		Providers:         s.Sources,
 	})
 	if err := runner.Bootstrap(ctx); err != nil {
 		return a.fail(err)

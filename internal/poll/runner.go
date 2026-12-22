@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,6 +53,8 @@ type RunnerOptions struct {
 	// ListOptions maps a list attribute slug and an option value to the
 	// list item id, which is the value that a list attribute takes.
 	ListOptions map[string]map[string]string
+	// Providers are the provider keys that Bootstrap upserts. Nil means all.
+	Providers []string
 }
 
 // maxErrorLogs limits the ingest errors that one poll logs one by one.
@@ -89,13 +92,16 @@ func NewRunner(w Writer, st *State, log *slog.Logger, opts RunnerOptions) *Runne
 	}
 }
 
-// Bootstrap upserts the provider records and keeps their ids. In a dry run
-// it writes nothing.
+// Bootstrap upserts the provider records of the enabled sources and keeps
+// their ids. In a dry run it writes nothing.
 func (r *Runner) Bootstrap(ctx context.Context) error {
 	if r.opts.DryRun {
 		return nil
 	}
 	for _, p := range catalog.Providers {
+		if r.opts.Providers != nil && !slices.Contains(r.opts.Providers, p.Key) {
+			continue
+		}
 		if _, err := r.providerID(ctx, p.Key); err != nil {
 			return err
 		}

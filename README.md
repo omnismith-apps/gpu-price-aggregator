@@ -66,11 +66,14 @@ gpu-price-aggregator run --daemon           # every source on its own interval
 
 | Environment variable | Flag | Default |
 |---|---|---|
-| `AGGREGATOR_SOURCES` | `--sources` | `vast,runpod,aws,vultr` |
+| `AGGREGATOR_SOURCES` | `--sources` | `vast,runpod,vultr` |
 | `AGGREGATOR_INTERVAL` | `--interval` | `15m` (at least `30s`) |
 | `AGGREGATOR_INTERVAL_<SOURCE>` | `--interval-<source>` | the value of `AGGREGATOR_INTERVAL` |
 | `AGGREGATOR_INGEST_CONCURRENCY` | `--ingest-concurrency` | `4` |
 | `AGGREGATOR_LOG_LEVEL` | `--log-level` | `info` |
+
+The `aws` source is off by default. The last change of the AWS `spot.js` feed
+was on 2024-05-13, so its prices are not current.
 
 A flag overrides its environment variable. Each poll logs one summary line:
 source, offers, created, changed, delisted, ingest requests, errors and

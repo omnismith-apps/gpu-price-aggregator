@@ -176,6 +176,19 @@ func TestRunner_BootstrapProviders(t *testing.T) {
 	}
 }
 
+func TestRunner_BootstrapUpsertsOnlyTheEnabledProviders(t *testing.T) {
+	srv, c, opts := project(t)
+	r := poll.NewRunner(c, poll.NewState(), slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		poll.RunnerOptions{ListOptions: opts, Providers: []string{"vast", "vultr"}})
+	if err := r.Bootstrap(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	prov := entitiesOf(srv, "provider")
+	if len(prov) != 2 || prov["vast"].ExternalKey == "" || prov["vultr"].ExternalKey == "" {
+		t.Fatalf("providers: %+v", prov)
+	}
+}
+
 func TestRunner_FirstPollCreatesRecords(t *testing.T) {
 	env := newRun(t)
 	src := &fakeSource{name: "vast", results: []source.Result{{Offers: offers(3), Complete: true}}}

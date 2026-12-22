@@ -35,8 +35,12 @@ const (
 	MinInterval        = 30 * time.Second
 )
 
-// AllSources are the source names in their default order.
+// AllSources are the known source names.
 var AllSources = []string{"vast", "runpod", "aws", "vultr"}
+
+// DefaultSources are the sources that run when no source is given. AWS is not
+// one of them: the last change of its spot.js feed was on 2024-05-13.
+var DefaultSources = []string{"vast", "runpod", "vultr"}
 
 // Settings are the settings of one command. Token, ProjectID and VastAPIKey
 // are secrets or tenant ids: never log them.
@@ -112,7 +116,7 @@ func Load(args []string, getenv func(string) string) (Settings, error) {
 
 	raw, name := pick(fSources, EnvSources)
 	if raw == "" {
-		s.Sources = slices.Clone(AllSources)
+		s.Sources = slices.Clone(DefaultSources)
 	} else {
 		seen := map[string]bool{}
 		for _, part := range strings.Split(raw, ",") {

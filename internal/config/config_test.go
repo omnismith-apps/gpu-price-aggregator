@@ -26,7 +26,7 @@ func TestLoad_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"vast", "runpod", "aws", "vultr"}; !reflect.DeepEqual(s.Sources, want) {
+	if want := []string{"vast", "runpod", "vultr"}; !reflect.DeepEqual(s.Sources, want) {
 		t.Fatalf("sources: %v", s.Sources)
 	}
 	for _, src := range s.Sources {
@@ -52,7 +52,7 @@ func TestLoad_PerSourceInterval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]time.Duration{"vast": time.Minute, "runpod": 5 * time.Minute, "aws": 5 * time.Minute, "vultr": 5 * time.Minute}
+	want := map[string]time.Duration{"vast": time.Minute, "runpod": 5 * time.Minute, "vultr": 5 * time.Minute}
 	if !reflect.DeepEqual(s.Interval, want) {
 		t.Fatalf("intervals: %v", s.Interval)
 	}
