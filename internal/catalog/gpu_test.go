@@ -150,6 +150,14 @@ func TestLookupGPU_ReportedNames(t *testing.T) {
 		"Tesla V100S":      "v100s",
 		"Titan RTX":        "titan-rtx",
 		"Titan Xp":         "titan-xp",
+		"A100X":            "a100x",
+		"A30X":             "a30x",
+		"GTX TITAN X":      "gtx-titan-x",
+		"Quadro K2200":     "quadro-k2200",
+		"RTX 2080":         "rtx-2080",
+		"RTX 3050":         "rtx-3050",
+		"RTX PRO 2000":     "rtx-pro-2000",
+		"Titan V":          "titan-v",
 	} {
 		m, ok := catalog.LookupGPU(name)
 		if !ok || m.Slug != slug || m.Vendor != "NVIDIA" {

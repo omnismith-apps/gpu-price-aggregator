@@ -142,6 +142,14 @@ var gpus = []GPUModel{
 	{Slug: "gtx-1660", Name: "GTX 1660", Vendor: VendorNVIDIA, VRAMGB: 6, Aliases: []string{"NVIDIA GeForce GTX 1660"}},
 	{Slug: "gtx-1660-super", Name: "GTX 1660 SUPER", Vendor: VendorNVIDIA, VRAMGB: 6, Aliases: []string{"GTX 1660 S", "NVIDIA GeForce GTX 1660 SUPER"}},
 	{Slug: "gtx-1660-ti", Name: "GTX 1660 Ti", Vendor: VendorNVIDIA, VRAMGB: 6, Aliases: []string{"NVIDIA GeForce GTX 1660 Ti"}},
+	{Slug: "rtx-2080", Name: "RTX 2080", Vendor: VendorNVIDIA, VRAMGB: 8, Aliases: []string{"NVIDIA GeForce RTX 2080"}},
+	{Slug: "rtx-3050", Name: "RTX 3050", Vendor: VendorNVIDIA, VRAMGB: 8, Aliases: []string{"NVIDIA GeForce RTX 3050"}},
+	{Slug: "rtx-pro-2000", Name: "RTX PRO 2000", Vendor: VendorNVIDIA, VRAMGB: 16, Aliases: []string{"NVIDIA RTX PRO 2000 Blackwell"}},
+	{Slug: "gtx-titan-x", Name: "GTX TITAN X", Vendor: VendorNVIDIA, VRAMGB: 12, Aliases: []string{"NVIDIA GeForce GTX TITAN X"}},
+	{Slug: "titan-v", Name: "Titan V", Vendor: VendorNVIDIA, VRAMGB: 12, Aliases: []string{"NVIDIA TITAN V"}},
+	{Slug: "quadro-k2200", Name: "Quadro K2200", Vendor: VendorNVIDIA, VRAMGB: 4},
+	{Slug: "a100x", Name: "A100X", Vendor: VendorNVIDIA, VRAMGB: 80, Aliases: []string{"NVIDIA A100X"}},
+	{Slug: "a30x", Name: "A30X", Vendor: VendorNVIDIA, VRAMGB: 24, Aliases: []string{"NVIDIA A30X"}},
 }
 
 // byName maps a normalized name or alias to its model.
